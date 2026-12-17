@@ -292,6 +292,7 @@ struct wlr_scene_buffer {
   struct wlr_color_luminances luminances;
   // Windows-scRGB uses absolute light on PQ outputs, independent of SDR white.
   bool absolute_luminance;
+  bool hlg;
   // Decode for a curve the named transfer function cannot express: an EOTF
   // exponent (0 = none) or a refcounted 3x1D LUT (NULL = none).
   float transfer_function_power;

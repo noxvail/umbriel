@@ -201,7 +201,9 @@ void scene_buffer_draw_init(
       .sampling_box = sampling_box,
       .sampling_clip_box = sampling_clip_box,
       .luminances = scene_buffer->luminances.reference > 0.0f ? &scene_buffer->luminances : NULL,
-      .map_hdr_to_sdr = !data->hdr && (pq_source || scene_buffer->absolute_luminance || src_lum.max > src_lum.reference),
+      .map_hdr_to_sdr =
+          !data->hdr && (pq_source || scene_buffer->absolute_luminance || src_lum.max > src_lum.reference),
+      .hlg = scene_buffer->hlg,
       .transfer_function_power = scene_buffer->transfer_function_power,
       .decode_transform = scene_buffer->decode_transform,
   };

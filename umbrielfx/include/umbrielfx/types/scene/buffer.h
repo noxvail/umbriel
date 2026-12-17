@@ -33,6 +33,8 @@ void wlr_scene_buffer_set_corner_radii(struct wlr_scene_buffer* scene_buffer, st
  */
 void wlr_scene_buffer_set_corner_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_box* box);
 
+void wlr_scene_buffer_set_hlg(struct wlr_scene_buffer* scene_buffer, bool hlg);
+
 /**
  * Decode a source whose curve is exactly a power when no named transfer
  * function states it. Zero clears it; a curve with neither a name nor a power

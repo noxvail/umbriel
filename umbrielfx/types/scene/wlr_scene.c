@@ -1798,6 +1798,7 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
     struct wlr_scene_buffer* scene_buffer = wlr_scene_buffer_from_node(node);
 
     if (scene_buffer->is_single_pixel_buffer
+        && !scene_buffer->hlg
         && scene_buffer->transfer_function == 0
         && !scene_buffer->has_custom_primaries
         && scene_buffer->luminances.reference == 0.0f

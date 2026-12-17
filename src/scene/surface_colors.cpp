@@ -234,7 +234,8 @@ namespace umbriel {
           )
         : WLR_COLOR_NAMED_PRIMARIES_SRGB;
     state->custom_primaries = description.data.primaries_named == 0 ? &description.customPrimaries : nullptr;
-    state->luminances = description.customLuminances
+    state->hlg = description.data.tf_named == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG;
+    state->luminances = description.customLuminances || state->hlg
         ? wlr_color_luminances{description.luminances.min, description.luminances.max, description.luminances.reference}
         : wlr_color_luminances{};
     state->absolute_luminance = description.absoluteLuminance;
@@ -252,11 +253,13 @@ namespace umbriel {
         .custom_primaries = nullptr,
         .luminances = {},
         .absolute_luminance = false,
+        .hlg = false,
         .transfer_function_power = 0.0F,
         .decode_transform = nullptr,
     };
     resolve(surface, &state, const_cast<SurfaceColors*>(this));
     wlr_scene_buffer_set_transfer_function(buffer, state.transfer_function);
+    wlr_scene_buffer_set_hlg(buffer, state.hlg);
     wlr_scene_buffer_set_transfer_function_power(buffer, state.transfer_function_power);
     wlr_scene_buffer_set_decode_transform(buffer, state.decode_transform);
     wlr_scene_buffer_set_primaries(buffer, state.primaries);

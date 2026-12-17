@@ -13,8 +13,17 @@ bool scene_buffer_has_custom_color(const struct wlr_scene_buffer* scene_buffer) 
       || scene_buffer->has_custom_primaries
       || scene_buffer->luminances.reference > 0.0f
       || scene_buffer->absolute_luminance
+      || scene_buffer->hlg
       || scene_buffer->transfer_function_power > 0.0f
       || scene_buffer->decode_transform != NULL;
+}
+
+void wlr_scene_buffer_set_hlg(struct wlr_scene_buffer* scene_buffer, bool hlg) {
+  if (scene_buffer->hlg == hlg) {
+    return;
+  }
+  scene_buffer->hlg = hlg;
+  scene_node_update(&scene_buffer->node, NULL);
 }
 
 void wlr_scene_buffer_set_transfer_function_power(struct wlr_scene_buffer* scene_buffer, float power) {
@@ -83,6 +92,7 @@ void wlr_scene_buffer_set_luminances(
 
 void wlr_scene_buffer_copy_color(struct wlr_scene_buffer* dst, const struct wlr_scene_buffer* src) {
   wlr_scene_buffer_set_transfer_function(dst, src->transfer_function);
+  wlr_scene_buffer_set_hlg(dst, src->hlg);
   wlr_scene_buffer_set_transfer_function_power(dst, src->transfer_function_power);
   wlr_scene_buffer_set_decode_transform(dst, src->decode_transform);
   wlr_scene_buffer_set_primaries(dst, src->primaries);

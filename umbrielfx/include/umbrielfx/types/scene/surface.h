@@ -26,6 +26,7 @@ struct wlr_scene_surface_color_state {
   const struct wlr_color_primaries* custom_primaries;
   struct wlr_color_luminances luminances;
   bool absolute_luminance;
+  bool hlg;
   // Decode for a curve the named field cannot express: an EOTF exponent
   // (0 = none) or a 3x1D LUT transform (NULL = none). Both are exact, so a
   // description that carries one renders without substitution.

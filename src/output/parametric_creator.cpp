@@ -99,6 +99,7 @@ namespace umbriel {
       }
       creator->description.requiresHdrOutput =
           creator->description.data.tf_named == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ
+          || creator->description.data.tf_named == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG
           || creator->description.data.mastering_luminance.max > creator->description.luminances.reference
           || creator->description.luminances.max > creator->description.luminances.reference;
       creator->descriptions.createDefined(resource, id, creator->description);
@@ -301,6 +302,9 @@ namespace umbriel {
     if (transferFunctions != nullptr) {
       supported.transferFunctions.assign(transferFunctions, transferFunctions + transferFunctionCount);
       std::free(transferFunctions);
+      if (!std::ranges::contains(supported.transferFunctions, WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG)) {
+        supported.transferFunctions.push_back(WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG);
+      }
     }
     size_t primariesCount = 0;
     wp_color_manager_v1_primaries* primaries =
