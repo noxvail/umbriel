@@ -32,6 +32,10 @@ void scene_output_update_hdr_white_point_cursor(
   scene_output->hdr_white_point_cursor_locked = lock;
 }
 
+float umbrielfx_scene_output_sdr_white_level(const struct wlr_scene_output* scene_output) {
+  return scene_output->sdr_white_level;
+}
+
 void wlr_scene_output_set_sdr_white_level(struct wlr_scene_output* scene_output, float nits) {
   assert(isfinite(nits) && nits >= 0.0f);
   if (scene_output->sdr_white_level == nits) {

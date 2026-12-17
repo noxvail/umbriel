@@ -77,6 +77,14 @@ namespace umbriel {
     return found != views.end() ? found->get() : nullptr;
   }
 
+  void OutputContent::syncCaptureWhite() const {
+    for (const auto& view : m_desktop.views.all()) {
+      if (view != nullptr) {
+        view->capture().syncWhite();
+      }
+    }
+  }
+
   bool OutputContent::overviewActive() const { return m_desktop.overview.active(); }
 
   bool OutputContent::backgroundCovered(const DesktopOutput& output) const {

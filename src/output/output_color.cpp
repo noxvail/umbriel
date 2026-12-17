@@ -149,6 +149,7 @@ namespace umbriel {
 
   void OutputColor::syncScene() {
     wlr_scene_output_set_sdr_white_level(m_output.sceneOutput(), hdrActive() ? sdrWhite() : 0.0F);
+    m_content.syncCaptureWhite();
     syncHdrWhitePoint(wlr_gamma_control_manager_v1_get_control(m_backend.gamma, m_output.wlr()));
   }
 

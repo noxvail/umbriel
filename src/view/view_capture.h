@@ -51,6 +51,7 @@ namespace umbriel {
 
     // Follows the scale of the window's output.
     void syncScale() const;
+    void syncWhite() const;
     // Lets `client` scale its own capture, before it asks for a source. False when it already asked or controls one.
     bool addScaleController(wl_client* client, float factor);
     void setScaleFactor(wl_client* client, float factor);

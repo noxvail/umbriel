@@ -464,6 +464,7 @@ namespace umbriel {
   }
 
   void View::notifyOutputScale() {
+    m_capture->syncWhite();
     DesktopOutput* output = currentOutput();
     if (output == nullptr || m_role->surface() == nullptr) {
       return;

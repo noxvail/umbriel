@@ -144,21 +144,24 @@ void scene_buffer_draw_init(
   if (scene_buffer->luminances.reference > 0.0f) {
     src_lum = scene_buffer->luminances;
   }
-  if (scene_buffer->luminances.reference == 0.0f
-      && scene_buffer->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ
-      && data->output->sdr_white_level > 0.0f) {
+  const bool pq_source = source_tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+  if (scene_buffer->luminances.reference == 0.0f && pq_source && data->output->sdr_white_level > 0.0f) {
     src_lum.reference = data->output->sdr_white_level;
   }
   wlr_color_transfer_function_get_default_luminance(WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
   // Custom descriptions anchor their black at blend zero and reference white
   // at blend one. Keep the established default conversion for named content.
+  const bool capture_white = data->output->window_capture && data->output->sdr_white_level > 0.0f;
+  const float reference = capture_white && pq_source && !scene_buffer->absolute_luminance
+      ? data->output->sdr_white_level
+      : src_lum.reference - src_lum.min;
   draw->luminance_multiplier = scene_buffer->luminances.reference > 0.0f
-      ? (src_lum.max - src_lum.min) / (src_lum.reference - src_lum.min)
+      ? (src_lum.max - src_lum.min) / reference
       : get_luminance_multiplier(&src_lum, &srgb_lum);
   draw->luminance_multiplier *= scene_buffer->luminance_multiplier;
   // Absolute content (Windows-scRGB) keeps 1.0 at 80 cd/m² whatever
   // sdr_white is, so undo the output's reference white.
-  if (scene_buffer->absolute_luminance && data->hdr && data->output->sdr_white_level > 0.0f) {
+  if (scene_buffer->absolute_luminance && (capture_white || (data->hdr && data->output->sdr_white_level > 0.0f))) {
     struct wlr_color_luminances pq_lum;
     wlr_color_transfer_function_get_default_luminance(WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ, &pq_lum);
     draw->luminance_multiplier *= pq_lum.reference / data->output->sdr_white_level;
@@ -198,10 +201,7 @@ void scene_buffer_draw_init(
       .sampling_box = sampling_box,
       .sampling_clip_box = sampling_clip_box,
       .luminances = scene_buffer->luminances.reference > 0.0f ? &scene_buffer->luminances : NULL,
-      .map_hdr_to_sdr = !data->hdr
-          && (source_tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ
-              || scene_buffer->absolute_luminance
-              || src_lum.max > src_lum.reference),
+      .map_hdr_to_sdr = !data->hdr && (pq_source || scene_buffer->absolute_luminance || src_lum.max > src_lum.reference),
       .transfer_function_power = scene_buffer->transfer_function_power,
       .decode_transform = scene_buffer->decode_transform,
   };

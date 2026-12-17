@@ -149,7 +149,7 @@ Automatic HDR depends on metadata supplied by the application. Untagged XWayland
 
 Native Wayland applications and Wine receive the same standard `wp_color_manager_v1` interface, including Windows scRGB, explicit primaries and luminance ranges. Nested Gamescope can use its HDR and HDR inverse tone-mapping options through this interface with either PQ or scRGB buffers. No additional Umbriel option or layer rule is required. The output must support HDR, and Gamescope's own HDR settings must be enabled. Automatic mode offers an HDR encoding during startup, while clients that require an already active HDR target need `hdr = "on"`. A separate frog protocol is unnecessary.
 
-Windows scRGB uses absolute brightness: a linear sample of 1.0 represents 80 cd/m² on an HDR output, including when `sdr_white` changes. Generic parametric linear content remains relative to its declared reference white. Captures, overview previews and window snapshots preserve the client's color description.
+Windows scRGB uses absolute brightness: a linear sample of 1.0 represents 80 cd/m² on an HDR output, including when `sdr_white` changes. Generic parametric linear content remains relative to its declared reference white. Captures, overview previews and window snapshots preserve the client's color description. Window captures of PQ and Windows scRGB content follow the HDR monitor's SDR white level. Relative content keeps its own reference white.
 
 Some native Wayland Proton builds require `PROTON_ENABLE_WAYLAND=1` and `DXVK_HDR=1` before they publish HDR metadata. Proton variants differ, so follow the selected runtime's documentation and fully restart Steam after changing session environment values.
 

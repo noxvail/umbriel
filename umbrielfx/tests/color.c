@@ -1534,6 +1534,13 @@ static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
        )
       && ok;
 
+  output->window_capture = true;
+  wlr_scene_output_set_sdr_white_level(output, 320.0f);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 244) <= 2, "window capture uses monitor white for scRGB") && ok;
+  output->window_capture = false;
+  wlr_scene_output_set_sdr_white_level(output, 203.0f);
+
   // Explicit linear SDR remains unchanged, including peak white. Ordinary SDR
   // is not passed through an HDR shoulder merely because it uses linear data.
   wlr_scene_buffer_set_buffer(content, sources[1]);
@@ -1558,6 +1565,21 @@ static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
        )
       && ok;
 
+  output->window_capture = true;
+  const float white_levels[] = {40.0f, 320.0f};
+  for (size_t i = 0; i < sizeof(white_levels) / sizeof(white_levels[0]); i++) {
+    wlr_scene_output_set_sdr_white_level(output, white_levels[i]);
+    uint8_t captured[2][4] = {0};
+    ok = render_metadata_scene(fixture, output, false, captured) && ok;
+    ok = check(
+             codes_close(captured[0], shown[0], 1) && codes_close(captured[1], shown[1], 1),
+             "window capture preserves relative HDR highlights and midtones across monitor white levels"
+         )
+        && ok;
+  }
+  output->window_capture = false;
+  wlr_scene_output_set_sdr_white_level(output, 203.0f);
+
   wlr_scene_buffer_set_buffer(content, sources[2]);
   wlr_scene_buffer_set_transfer_function(content, WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ);
   wlr_scene_buffer_set_luminances(content, NULL, false);
@@ -1567,6 +1589,20 @@ static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
            "equivalent PQ and scRGB light receives the same SDR mapping"
        )
       && ok;
+
+  output->window_capture = true;
+  const struct wlr_color_luminances pq = {.min = 0.0f, .max = 10000.0f, .reference = 203.0f};
+  wlr_scene_buffer_set_luminances(content, &pq, false);
+  wlr_scene_output_set_sdr_white_level(output, 320.0f);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 244) <= 2, "window capture uses monitor white over PQ metadata") && ok;
+  wlr_scene_buffer_set_luminances(content, NULL, false);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 244) <= 2, "window capture uses monitor white without PQ metadata") && ok;
+  wlr_scene_output_set_sdr_white_level(output, 0.0f);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(codes_close(shown[0], fallback[0], 1), "SDR restores window capture defaults") && ok;
+  output->window_capture = false;
 
   wlr_scene_buffer_set_buffer(content, sources[3]);
   wlr_scene_buffer_set_transfer_function(content, WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR);

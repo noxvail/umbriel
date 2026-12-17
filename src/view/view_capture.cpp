@@ -94,6 +94,7 @@ namespace umbriel {
     }
 
     settings.sourceRequested = true;
+    syncWhite();
     setClip(m_view.presentation().contentBox());
     syncScale(*source);
     return source->source;
@@ -141,6 +142,20 @@ namespace umbriel {
   void ViewCapture::syncScale(const Source& source) const {
     if (DesktopOutput* output = m_view.currentOutput()) {
       umbrielfx_scene_capture_source_set_scale(source.source, output->wlr()->scale * source.factor);
+    }
+  }
+
+  void ViewCapture::syncWhite() const {
+    if (m_sources.empty()) {
+      return;
+    }
+    const DesktopOutput* output = m_view.currentOutput();
+    const wlr_scene_output* scene = output != nullptr ? output->sceneOutput() : nullptr;
+    wlr_scene_output* capture;
+    wl_list_for_each(capture, &m_scene->outputs, link) {
+      wlr_scene_output_set_sdr_white_level(
+          capture, scene != nullptr ? umbrielfx_scene_output_sdr_white_level(scene) : 0.0F
+      );
     }
   }
 

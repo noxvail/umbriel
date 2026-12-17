@@ -3,6 +3,8 @@
 
 #include "umbrielfx/types/wlr_scene.h"
 
+float umbrielfx_scene_output_sdr_white_level(const struct wlr_scene_output* scene_output);
+
 /**
  * Set the SDR white level used for PQ input and output normalization.
  *

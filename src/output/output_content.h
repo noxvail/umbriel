@@ -31,6 +31,7 @@ namespace umbriel {
     View* find(const std::function<bool(const View&)>& accepts) const;
     // The window an output that may tear presents for, or null.
     View* fullscreenPresenter(const DesktopOutput& output) const;
+    void syncCaptureWhite() const;
     bool overviewActive() const;
     // Whether a layer surface draws the whole background of the output.
     bool backgroundCovered(const DesktopOutput& output) const;
