@@ -62,7 +62,7 @@ namespace umbriel {
           ChildDeadline* self = wl_container_of(listener, self, detached);
           wl_list_remove(&listener->link);
           self->child = nullptr;
-          self->owner.m_dirty = true;
+          self->owner.markDirty();
         };
         wl_signal_add(&wlr_subsurface_try_from_wlr_surface(child)->events.destroy, &detached);
       }
@@ -94,6 +94,11 @@ namespace umbriel {
       bool predictable;
       Children children;
       bool requested = false;
+      uint64_t wake = timestamp;
+
+      bool canRequestFrame(uint64_t barrierExpiry) const {
+        return predictable && !requested && !(wait && barrierExpiry);
+      }
     };
 
     FramePacing& owner;
@@ -131,7 +136,7 @@ namespace umbriel {
     ~Surface() {
       if (!wl_list_empty(&active)) {
         wl_list_remove(&active);
-        owner.m_dirty = true;
+        owner.markDirty();
       }
       wl_list_remove(&clientCommit.link);
       wl_list_remove(&commit.link);
@@ -144,8 +149,12 @@ namespace umbriel {
       }
     }
 
-    void addChild(wlr_surface* child, uint64_t target) {
+    void pruneDetachedChildren() {
       pending.children.remove_if([](const ChildDeadline& item) { return !item.child; });
+    }
+
+    void addChild(wlr_surface* child, uint64_t target) {
+      pruneDetachedChildren();
       for (auto& item : pending.children) {
         if (item.child == child) {
           item.target = std::max(item.target, target);
@@ -165,6 +174,7 @@ namespace umbriel {
     }
 
     void submitted() {
+      pruneDetachedChildren();
       Pending state = std::exchange(pending, {});
       if (!state.set && !state.wait && !state.timestamp && state.children.empty()) {
         return;
@@ -198,7 +208,7 @@ namespace umbriel {
       if (queue.front().seq != surface->current.seq) {
         // The commit ahead of our timed state just drained.
         if (waiting() && queue.front().predictable) {
-          owner.m_dirty = true;
+          owner.markDirty();
         }
         return;
       }
@@ -236,17 +246,19 @@ namespace umbriel {
 
     uint64_t nextWake(uint64_t now) {
       Commit& head = queue.front();
-      if (!head.predictable || head.requested || (head.wait && barrierExpiry)) {
+      if (!head.canRequestFrame(barrierExpiry)) {
         return deadline();
       }
       auto* output = singleOutput();
       if (!output) {
+        head.wake = head.timestamp;
         return head.timestamp;
       }
-      const auto cadence = static_cast<Output*>(output->data)->fixedRefreshCadence();
-      const uint64_t wake = cadence.wakeTime(head.timestamp);
-      if (wake >= head.timestamp || wake > now) {
-        return wake;
+      if (!output->frame_pending || head.wake <= now) {
+        head.wake = static_cast<Output*>(output->data)->fixedRefreshCadence().wakeTime(head.timestamp);
+      }
+      if (head.wake >= head.timestamp || head.wake > now) {
+        return head.wake;
       }
       if (head.timestamp > now && onlyTimingLock()) {
         head.requested = true;
@@ -264,7 +276,7 @@ namespace umbriel {
         wl_list_remove(&active);
         wl_list_init(&active);
       }
-      owner.m_dirty = true;
+      owner.markDirty();
     }
 
     void unlock() {
@@ -274,13 +286,19 @@ namespace umbriel {
       wlr_surface_unlock_cached(surface, queue.front().seq);
     }
 
-    bool prepare(wlr_output* output, uint64_t now, uint64_t predicted) {
+    bool prepare(wlr_output* output, uint64_t now, uint64_t predicted, FixedRefreshCadence cadence) {
       if (!waiting() || !queue.front().predictable || singleOutput() != output) {
         return false;
       }
-      const Commit& head = queue.front();
+      Commit& head = queue.front();
       if (!canPresentAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
-        schedule();
+        if (head.canRequestFrame(barrierExpiry) && head.timestamp > now) {
+          const uint64_t wake = cadence.wakeTime(head.timestamp);
+          if (wake < head.wake) {
+            head.wake = wake;
+            owner.markDirty();
+          }
+        }
         return false;
       }
       if (!onlyTimingLock()) {
@@ -367,18 +385,16 @@ namespace umbriel {
     }
   };
 
-  FramePacing::FramePacing(wl_display* display) {
+  FramePacing::FramePacing(wl_display* display) : m_loop(wl_display_get_event_loop(display)) {
     wl_list_init(&m_active);
     m_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
     if (m_fd < 0) {
       return;
     }
-    m_source = wl_event_loop_add_fd(wl_display_get_event_loop(display), m_fd, WL_EVENT_READABLE, dispatch, this);
+    m_source = wl_event_loop_add_fd(m_loop, m_fd, WL_EVENT_READABLE, dispatch, this);
     if (!m_source) {
       return;
     }
-    // Recheck after Wayland dispatch, outside commit listeners. One batch handles all ready FIFO waits.
-    wl_event_source_check(m_source);
     static const struct wp_fifo_manager_v1_interface fifo{destroy, Surface::getFifo};
     static const struct wp_commit_timing_manager_v1_interface timing{destroy, Surface::getTimer};
     m_fifo =
@@ -389,6 +405,10 @@ namespace umbriel {
   }
 
   FramePacing::~FramePacing() {
+    m_loop = nullptr;
+    if (m_idle) {
+      wl_event_source_remove(m_idle);
+    }
     m_surfaces.clear();
     if (m_fifo) {
       wl_global_destroy(m_fifo);
@@ -420,7 +440,7 @@ namespace umbriel {
     Surface* state = wl_container_of(listener, state, clientCommit);
     if (state->waiting() && state->queue.front().seq == seq && state->queue.front().predictable) {
       state->queue.front().requested = false;
-      state->owner.m_dirty = true;
+      state->owner.markDirty();
     }
   }
 
@@ -440,7 +460,7 @@ namespace umbriel {
     bool released = false;
     for (auto* surface : m_work) {
       auto it = m_surfaces.find(surface);
-      if (it != m_surfaces.end() && it->second->prepare(output, now, predicted)) {
+      if (it != m_surfaces.end() && it->second->prepare(output, now, predicted, cadence)) {
         released = true;
       }
     }
@@ -469,6 +489,27 @@ namespace umbriel {
     if (timerfd_settime(m_fd, TFD_TIMER_ABSTIME, &spec, nullptr) == 0) {
       m_armed = target;
       m_watchdog = watchdog;
+    }
+  }
+
+  void FramePacing::markDirty() {
+    m_dirty = true;
+    if (m_idle || !m_loop) {
+      return;
+    }
+    m_idle = wl_event_loop_add_idle(
+        m_loop,
+        [](void* data) {
+          auto& owner = *static_cast<FramePacing*>(data);
+          while (owner.m_dirty) {
+            owner.flush();
+          }
+          owner.m_idle = nullptr;
+        },
+        this
+    );
+    if (!m_idle) {
+      setTimer(1, false);
     }
   }
 
@@ -512,13 +553,12 @@ namespace umbriel {
       uint64_t expirations;
       if (read(fd, &expirations, sizeof(expirations)) == sizeof(expirations)) {
         owner.m_armed = 0;
-        owner.m_dirty = true;
+        if (!owner.m_idle) {
+          owner.flush();
+        }
       }
     }
-    if (owner.m_dirty) {
-      owner.flush();
-    }
-    return owner.m_dirty ? 1 : 0;
+    return 0;
   }
 
 } // namespace umbriel
