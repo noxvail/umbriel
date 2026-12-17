@@ -29,6 +29,7 @@
 #include "server/allocator.h"
 #include "server/backend_manager.h"
 #include "server/background_effect.h"
+#include "server/frame_pacing.h"
 #include "server/capture_scale_protocol.h"
 #include "server/color_manager.h"
 #include "server/dmabuf_implicit_barrier.h"
@@ -85,7 +86,7 @@ namespace umbriel {
     // Security-context clients only receive reviewed, ordinary application
     // protocols. New globals stay unavailable until they are classified here.
     // [[security_context_rule]] widens the set for matching clients.
-    constexpr std::array<std::string_view, 34> kAllowedSecurityContextGlobals{
+    constexpr std::array<std::string_view, 36> kAllowedSecurityContextGlobals{
         "wl_shm",
         "wl_drm",
         "zwp_linux_dmabuf_v1",
@@ -98,6 +99,8 @@ namespace umbriel {
         "wp_fractional_scale_manager_v1",
         "wp_alpha_modifier_v1",
         "wp_presentation",
+        "wp_fifo_manager_v1",
+        "wp_commit_timing_manager_v1",
         "wp_tearing_control_manager_v1",
         "wp_content_type_manager_v1",
         "wl_output",
@@ -478,6 +481,7 @@ namespace umbriel {
     wlr_fractional_scale_manager_v1_create(m_display, 1);
     wlr_alpha_modifier_v1_create(m_display);
     wlr_presentation_create(m_display, m_backend, 2);
+    m_framePacing = std::make_unique<FramePacing>(m_display);
     m_tearingControlManager = wlr_tearing_control_manager_v1_create(m_display, 1);
     if (m_tearingControlManager == nullptr) {
       throw std::runtime_error("failed to create tearing-control manager");
@@ -870,6 +874,7 @@ namespace umbriel {
       }
     }
     wl_display_destroy_clients(m_display);
+    m_framePacing.reset();
     m_toplevelIconProtocol.reset();
     m_drmLeaseManager.reset();
     m_colorManager.reset();

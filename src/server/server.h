@@ -132,6 +132,7 @@ namespace umbriel {
   struct ColorDescription;
   class DmabufImplicitBarrier;
   class BackgroundEffectManager;
+  class FramePacing;
   class SyncobjAcquireBarrier;
   class SyncobjBufferlessCommit;
   class SyncobjSupersededRelease;
@@ -202,6 +203,7 @@ namespace umbriel {
     // True when any surface in the tree, subsurfaces included, carries the async tearing-control hint.
     bool surfaceTreeTearingAsync(wlr_surface* surface) const;
     ColorManager* colorManager() const { return m_colorManager.get(); }
+    FramePacing* framePacing() const { return m_framePacing.get(); }
     BackgroundEffectManager* backgroundEffect() const { return m_backgroundEffect.get(); }
     const ColorDescription* surfaceImageDescription(wlr_surface* surface) const;
     const ColorDescription* surfaceTreeHdrDescription(wlr_surface* surface) const;
@@ -642,6 +644,7 @@ namespace umbriel {
     std::unique_ptr<OutputRegionCaptureProtocol> m_outputRegionCaptureProtocol;
     std::unique_ptr<ToplevelIconProtocol> m_toplevelIconProtocol;
     std::unique_ptr<DmabufImplicitBarrier> m_dmabufImplicitBarrier;
+    std::unique_ptr<FramePacing> m_framePacing;
     std::unique_ptr<BackgroundEffectManager> m_backgroundEffect;
     std::unique_ptr<SyncobjBufferlessCommit> m_syncobjBufferlessCommit;
     std::unique_ptr<SyncobjAcquireBarrier> m_syncobjAcquireBarrier;

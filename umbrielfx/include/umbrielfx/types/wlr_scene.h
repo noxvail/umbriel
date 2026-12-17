@@ -39,6 +39,7 @@ struct wlr_xdg_surface;
 struct wlr_layer_surface_v1;
 struct wlr_drag_icon;
 struct wlr_surface;
+struct wlr_output* umbrielfx_surface_frame_pacing_output(struct wlr_surface* surface);
 
 struct wlr_scene_node;
 struct wlr_scene_buffer;

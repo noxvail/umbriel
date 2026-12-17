@@ -26,6 +26,7 @@
 #include "server/ipc.h"
 #include "server/overlays.h"
 #include "server/server.h"
+#include "server/frame_pacing.h"
 #include "view/view.h"
 #include "wlr.h"
 #include "workspace/scratchpad.h"
@@ -2069,6 +2070,9 @@ namespace umbriel {
     const auto* event = static_cast<wlr_output_event_commit*>(data);
     if ((event->state->committed & WLR_OUTPUT_STATE_BUFFER) == 0 || event->state->buffer != self->m_buffer) {
       return;
+    }
+    if (!event->state->tearing_page_flip) {
+      self->m_output.m_server->framePacing()->latched(event->output);
     }
     self->m_output.recordDirectScanout(self->m_state, event->output->commit_seq);
     // A synchronous backend attempt can account for this built buffer only once.

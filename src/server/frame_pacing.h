@@ -1,0 +1,35 @@
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <unordered_map>
+
+struct wl_display;
+struct wl_event_source;
+struct wl_global;
+struct wlr_output;
+struct wlr_surface;
+
+namespace umbriel {
+
+  class FramePacing {
+  public:
+    explicit FramePacing(wl_display* display);
+    ~FramePacing();
+    void latched(wlr_output* output);
+
+  private:
+    struct Surface;
+    Surface& track(wlr_surface* surface);
+    void wakeAt(uint64_t deadline);
+    static int dispatch(int fd, uint32_t mask, void* data);
+
+    std::unordered_map<wlr_surface*, std::unique_ptr<Surface>> m_surfaces;
+    wl_global* m_fifo = nullptr;
+    wl_global* m_timing = nullptr;
+    wl_event_source* m_source = nullptr;
+    int m_fd = -1;
+    uint64_t m_armed = 0;
+  };
+
+} // namespace umbriel
