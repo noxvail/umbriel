@@ -95,6 +95,16 @@ namespace umbriel {
       Children children;
       bool requested = false;
       uint64_t wake = timestamp;
+      wlr_output* probeOutput = nullptr;
+      uint64_t probeInterval = 0;
+
+      bool updateProbe(wlr_output* output, FixedRefreshCadence cadence, uint64_t now) {
+        const bool sameCadence = output == probeOutput && cadence.interval == probeInterval;
+        const uint64_t next = cadence.probeWakeTime(timestamp, now, sameCadence ? wake : timestamp);
+        probeOutput = output;
+        probeInterval = cadence.interval;
+        return std::exchange(wake, next) != next;
+      }
 
       bool canRequestFrame(uint64_t barrierExpiry) const {
         return predictable && !requested && !(wait && barrierExpiry);
@@ -251,11 +261,11 @@ namespace umbriel {
       }
       auto* output = singleOutput();
       if (!output) {
-        head.wake = head.timestamp;
+        head.updateProbe(nullptr, {}, now);
         return head.timestamp;
       }
-      if (!output->frame_pending || head.wake <= now) {
-        head.wake = static_cast<Output*>(output->data)->fixedRefreshCadence().wakeTime(head.timestamp);
+      if (!output->frame_pending || output != head.probeOutput || head.wake <= now) {
+        head.updateProbe(output, static_cast<Output*>(output->data)->fixedRefreshCadence(), now);
       }
       if (head.wake >= head.timestamp || head.wake > now) {
         return head.wake;
@@ -292,12 +302,8 @@ namespace umbriel {
       }
       Commit& head = queue.front();
       if (!canPresentAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
-        if (head.canRequestFrame(barrierExpiry) && head.timestamp > now) {
-          const uint64_t wake = cadence.wakeTime(head.timestamp);
-          if (wake < head.wake) {
-            head.wake = wake;
-            owner.markDirty();
-          }
+        if (head.canRequestFrame(barrierExpiry) && head.timestamp > now && head.updateProbe(output, cadence, now)) {
+          owner.markDirty();
         }
         return false;
       }
@@ -478,8 +484,7 @@ namespace umbriel {
   }
 
   void FramePacing::setTimer(uint64_t target, bool watchdog) {
-    // A rolling FIFO watchdog can reuse an earlier check. Real timestamps need the exact next deadline.
-    if (m_armed == target || (watchdog && m_watchdog && m_armed && m_armed < target)) {
+    if (m_armed == target) {
       m_watchdog = watchdog;
       return;
     }
@@ -534,6 +539,8 @@ namespace umbriel {
       } else if (wake < earliest) {
         earliest = wake;
         watchdog = wake == state->barrierExpiry;
+      } else if (wake == earliest && wake != state->barrierExpiry) {
+        watchdog = false;
       }
     }
     for (auto* surface : m_work) {
@@ -542,9 +549,14 @@ namespace umbriel {
         it->second->unlock();
       }
     }
-    if (!m_dirty) {
-      setTimer(wl_list_empty(&m_active) ? 0 : std::min(earliest, now + 86400 * second), watchdog);
+    if (m_dirty) {
+      return;
     }
+    const uint64_t target = wl_list_empty(&m_active) ? 0 : std::min(earliest, now + 86400 * second);
+    if (watchdog && m_watchdog && canReuseFifoWatchdog(now, m_armed, target)) {
+      return;
+    }
+    setTimer(target, watchdog);
   }
 
   int FramePacing::dispatch(int fd, uint32_t mask, void* data) {

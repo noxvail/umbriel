@@ -37,6 +37,32 @@ UMBRIEL_TEST(wakeBeforeThePreviousFlipAfterIdle) {
   CHECK_EQ(umbriel::FixedRefreshCadence{}.wakeTime(200), 200U);
 }
 
+UMBRIEL_TEST(keepFutureProbeAcrossJitterAndPhaseRollover) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK_EQ(sample.wakeTime(2100), 1800U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1810), 1810U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1811), 1800U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1480), 1480U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1480, 1480), 1800U);
+}
+
+UMBRIEL_TEST(useExactWakeForInitialDueAndInvalidProbes) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 2100), 1800U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1800, 1801), 1800U);
+  CHECK_EQ(umbriel::FixedRefreshCadence{}.probeWakeTime(2100, 1350, 1800), 2100U);
+}
+
+UMBRIEL_TEST(onlyReuseLiveWatchdogsWithHalfTheTimeRemaining) {
+  using umbriel::canReuseFifoWatchdog;
+  CHECK(canReuseFifoWatchdog(100, 125, 150));
+  CHECK(!canReuseFifoWatchdog(100, 124, 150));
+  CHECK(!canReuseFifoWatchdog(100, 125, 151));
+  CHECK(!canReuseFifoWatchdog(100, 100, 150));
+  CHECK(!canReuseFifoWatchdog(100, 151, 150));
+  CHECK(!canReuseFifoWatchdog(100, 125, 0));
+}
+
 UMBRIEL_TEST(timestampCanUseNextRefreshButFifoMustUseRealTime) {
   using umbriel::canPresentAt;
   CHECK(canPresentAt(101, 110, 109, 0));

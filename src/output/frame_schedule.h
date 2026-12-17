@@ -36,7 +36,19 @@ namespace umbriel {
       const uint64_t periods = (target - presented - 1) / interval;
       return periods ? presented + periods * interval - interval / 2 : presented;
     }
+
+    uint64_t probeWakeTime(uint64_t target, uint64_t now, uint64_t previous) const {
+      const uint64_t candidate = wakeTime(target);
+      if (previous <= now || previous >= target || candidate <= now || candidate >= target) {
+        return candidate;
+      }
+      return candidate < previous && previous - candidate > interval / 32 ? candidate : previous;
+    }
   };
+
+  inline bool canReuseFifoWatchdog(uint64_t now, uint64_t armed, uint64_t target) {
+    return now < armed && armed < target && armed - now >= target - armed;
+  }
 
   inline bool canPresentAt(uint64_t now, uint64_t predicted, uint64_t target, uint64_t barrier) {
     return barrier <= now && target > now && target <= predicted;
