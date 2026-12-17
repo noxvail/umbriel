@@ -1577,6 +1577,14 @@ void wlr_scene_buffer_set_transfer_function(
   scene_node_update(&scene_buffer->node, NULL);
 }
 
+void wlr_scene_buffer_set_hlg(struct wlr_scene_buffer* scene_buffer, bool hlg) {
+  if (scene_buffer->hlg == hlg) {
+    return;
+  }
+  scene_buffer->hlg = hlg;
+  scene_node_update(&scene_buffer->node, NULL);
+}
+
 void wlr_scene_buffer_set_transfer_function_power(struct wlr_scene_buffer* scene_buffer, float power) {
   if (!isfinite(power) || power < 0.0f) {
     power = 0.0f;
@@ -1652,6 +1660,7 @@ void wlr_scene_buffer_set_luminances(
 
 void wlr_scene_buffer_copy_color(struct wlr_scene_buffer* dst, const struct wlr_scene_buffer* src) {
   wlr_scene_buffer_set_transfer_function(dst, src->transfer_function);
+  wlr_scene_buffer_set_hlg(dst, src->hlg);
   wlr_scene_buffer_set_transfer_function_power(dst, src->transfer_function_power);
   wlr_scene_buffer_set_decode_transform(dst, src->decode_transform);
   wlr_scene_buffer_set_primaries(dst, src->primaries);
@@ -2293,6 +2302,7 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
     struct fx_corner_radii buffer_corners = scene_buffer->corners;
 
     if (scene_buffer->is_single_pixel_buffer
+        && !scene_buffer->hlg
         && scene_buffer->transfer_function == 0
         && !scene_buffer->has_custom_primaries
         && scene_buffer->luminances.reference == 0.0f
@@ -2420,6 +2430,7 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
         .luminances = scene_buffer->luminances.reference > 0.0f ? &scene_buffer->luminances : NULL,
         .map_hdr_to_sdr =
             !data->hdr && (pq_source || scene_buffer->absolute_luminance || src_lum.max > src_lum.reference),
+        .hlg = scene_buffer->hlg,
         .transfer_function_power = scene_buffer->transfer_function_power,
         .decode_transform = scene_buffer->decode_transform,
     };
@@ -2925,6 +2936,7 @@ bool node_in_drag_animation(struct wlr_scene_node* node) {
 
 static bool scene_buffer_matches_background(struct wlr_scene_buffer* scene_buffer, const float background[static 4]) {
   if (!scene_buffer->is_single_pixel_buffer
+      || scene_buffer->hlg
       || scene_buffer->transfer_function != 0
       || scene_buffer->transfer_function_power > 0.0f
       || scene_buffer->decode_transform != NULL
@@ -3081,6 +3093,7 @@ static bool color_management_is_scanout_allowed(
       || buffer->has_custom_primaries
       || buffer->luminances.reference > 0.0f
       || buffer->absolute_luminance
+      || buffer->hlg
       || buffer->transfer_function_power > 0.0f
       || buffer->decode_transform != NULL) {
     return false;

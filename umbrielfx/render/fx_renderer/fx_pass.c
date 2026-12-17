@@ -39,6 +39,7 @@
 #define FX_TRANSFER_FUNCTION_POWER 32
 #define FX_TRANSFER_FUNCTION_LUT 64
 #define FX_TRANSFER_FUNCTION_ICC_LUT 128
+#define FX_TRANSFER_FUNCTION_HLG 256
 
 struct fx_render_texture_options fx_render_texture_options_default(const struct wlr_render_texture_options* base) {
   struct fx_render_texture_options options = {
@@ -2345,6 +2346,7 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
       && primaries_passthrough
       && lum_multiplier == 1.0F
       && !fx_options->map_hdr_to_sdr
+      && !fx_options->hlg
       && !source_power
       && source_lut == NULL;
 
@@ -2356,9 +2358,15 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
     color_primaries_transform_relative_colorimetric(options->primaries, &primaries_srgb, matrix);
     transpose_color_matrix(primaries_matrix, matrix);
   }
-  const int lut_tf = source_icc ? FX_TRANSFER_FUNCTION_ICC_LUT : FX_TRANSFER_FUNCTION_LUT;
-  const int decode_tf = source_power ? FX_TRANSFER_FUNCTION_POWER : source_lut != NULL ? lut_tf : 0;
-  glUniform1i(shader->source_tf, color_passthrough ? 0 : decode_tf != 0 ? decode_tf : (int)source_tf);
+  int decode_tf = source_tf;
+  if (fx_options->hlg) {
+    decode_tf = FX_TRANSFER_FUNCTION_HLG;
+  } else if (source_power) {
+    decode_tf = FX_TRANSFER_FUNCTION_POWER;
+  } else if (source_lut != NULL) {
+    decode_tf = source_icc ? FX_TRANSFER_FUNCTION_ICC_LUT : FX_TRANSFER_FUNCTION_LUT;
+  }
+  glUniform1i(shader->source_tf, color_passthrough ? 0 : decode_tf);
   glUniform1f(shader->source_tf_power, source_power ? fx_options->transfer_function_power : 1.0F);
   // Set even without a LUT: GLES rejects a draw whose samplerExternalOES tex
   // and sampler2D source_lut share a unit.
@@ -2371,10 +2379,16 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   }
   glUniformMatrix3fv(shader->primaries_matrix, 1, GL_FALSE, primaries_matrix);
   glUniform1f(shader->lum_multiplier, lum_multiplier);
-  glUniform2f(
-      shader->source_luminances, fx_options->luminances != NULL ? fx_options->luminances->min : 0.01F,
-      fx_options->luminances != NULL ? fx_options->luminances->max : 100.0F
-  );
+  const float minimum = fx_options->luminances != NULL ? fx_options->luminances->min : 0.01F;
+  const float peak = fx_options->luminances != NULL ? fx_options->luminances->max : 100.0F;
+  if (fx_options->hlg) {
+    const float gamma = peak >= 400.0f && peak <= 2000.0f ? 1.2f + 0.42f * log10f(peak / 1000.0f)
+                                                          : 1.2f * powf(1.111f, log2f(peak / 1000.0f));
+    const float beta = sqrtf(3.0f * powf(minimum / peak, 1.0f / gamma));
+    glUniform4f(shader->source_luminances, beta < 1.0f ? minimum : 0.0f, peak, gamma - 1.0f, beta < 1.0f ? beta : 0.0f);
+  } else {
+    glUniform4f(shader->source_luminances, minimum, peak, 0.0f, 0.0f);
+  }
   glUniform1i(shader->target_tf, color_passthrough ? 0 : target_tf);
   glUniform1i(shader->map_hdr_to_sdr, fx_options->map_hdr_to_sdr);
 

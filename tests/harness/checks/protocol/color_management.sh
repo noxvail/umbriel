@@ -2,6 +2,7 @@
 # Renderer color transforms enable the same color-management global for native and Wine clients.
 # Builds with wayland-protocols 1.49 expose version 3 for Windows BT.2100.
 set -euo pipefail
+source "$UMBRIEL_HARNESS_LIB"
 
 readonly GLOBAL_CLIENT="${UMBRIEL_GLOBAL_CLIENT:-./build-debug/tests/global-client}"
 readonly UNMAP_CLIENT="${UMBRIEL_UNMAP_CLIENT:-./build-debug/tests/unmap-client}"
@@ -227,6 +228,40 @@ if ! jq -e '
   echo "automatic HDR did not remain idle without HDR content: $color"
   exit 1
 fi
+
+check_hlg() {
+  local version=$1 mode=$2 peak=$3 color
+  local log="$UMBRIEL_RUNTIME_DIR/$mode-v$version.log"
+  "$UMBRIEL_COLOR_FEEDBACK_CLIENT" "$mode" "v$version" < /dev/null > "$log" 2>&1 &
+  local pid=$!
+  await_lines "$log" '{"event":"mapped"}' 1
+  await_window color-feedback-client
+  "$UMBRIEL" settle
+  if ! jq -se --argjson version "$version" '
+    any(.[]; .event == "manager" and .version == $version)
+    and any(.[]; .event == "transfer" and .value == 13)
+  ' "$log" > /dev/null; then
+    echo "$mode v$version did not advertise HLG: $(cat "$log")"
+    exit 1
+  fi
+  color=$("$UMBRIEL" color --json)
+  if ! jq -e --argjson peak "$peak" '
+    .outputs[0].hdr_requested == true and .outputs[0].hdr_active == false
+    and .outputs[0].fallback_reason == "display does not advertise PQ"
+    and any(.surfaces[]; .app_id == "color-feedback-client" and .transfer_function == "HLG"
+      and .primaries == "BT.2020" and .max_cll == $peak)
+  ' <<< "$color" > /dev/null; then
+    echo "$mode v$version failed to request automatic HDR with HLG and BT.2020: $color"
+    exit 1
+  fi
+  kill -TERM "$pid"
+  wait "$pid" 2>/dev/null || true
+  await_window_closed color-feedback-client
+}
+
+check_hlg 1 hlg 1000
+check_hlg 1 hlg-custom 1500
+check_hlg 2 hlg 0
 
 CLIENT_LOG="$UMBRIEL_RUNTIME_DIR/wine-scrgb-auto-child-client.log"
 env REQUEST_FULLSCREEN=1 COLOR_WINDOWS_SCRGB=1 COLOR_ON_SUBSURFACE=1 COLOR_CHILD_LIFECYCLE=1 \

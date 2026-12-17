@@ -29,7 +29,7 @@ uniform int source_tf;
 uniform float source_tf_power;
 uniform mat3 primaries_matrix;
 uniform float lum_multiplier;
-uniform vec2 source_luminances;
+uniform vec4 source_luminances;
 uniform int target_tf;
 uniform bool map_hdr_to_sdr;
 uniform sampler2D source_lut;
@@ -44,6 +44,7 @@ uniform float source_lut_dim;
 #define TRANSFER_FUNCTION_POWER 32
 #define TRANSFER_FUNCTION_LUT 64
 #define TRANSFER_FUNCTION_ICC_LUT 128
+#define TRANSFER_FUNCTION_HLG 256
 
 vec3 sample_icc_lut(sampler2D table, float dim, vec3 rgb);
 
@@ -101,6 +102,18 @@ vec3 pq_color_to_linear(vec3 color) {
   vec3 num = max(power - c1, 0.0);
   vec3 denom = c2 - c3 * power;
   return pow(num / denom, vec3(inv_m1));
+}
+
+vec3 hlg_color_to_linear(vec3 color) {
+  float beta = source_luminances.w;
+  float black = source_luminances.x / source_luminances.y;
+  vec3 signal = mix(clamp(color, 0.0, 1.0), vec3(1.0), beta);
+  vec3 low = signal * signal / 3.0;
+  vec3 high = (exp((signal - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;
+  vec3 scene = mix(low, high, step(vec3(0.5), signal));
+  float luminance = dot(scene, vec3(0.2627, 0.6780, 0.0593));
+  vec3 light = scene * pow(max(luminance, 1e-10), source_luminances.z);
+  return max(light - black, vec3(0.0)) / (1.0 - black);
 }
 
 vec3 bt1886_color_to_linear(vec3 color) {
@@ -175,6 +188,8 @@ vec4 convert_color(vec4 color) {
     rgb = srgb_color_to_linear(rgb);
   } else if (source_tf == TRANSFER_FUNCTION_ST2084_PQ) {
     rgb = pq_color_to_linear(rgb);
+  } else if (source_tf == TRANSFER_FUNCTION_HLG) {
+    rgb = hlg_color_to_linear(rgb);
   } else if (source_tf == TRANSFER_FUNCTION_GAMMA22) {
     rgb = pow(rgb, vec3(2.2));
   } else if (source_tf == TRANSFER_FUNCTION_POWER) {

@@ -358,6 +358,7 @@ struct wlr_scene_buffer {
   struct wlr_color_luminances luminances;
   // Windows-scRGB uses absolute light on PQ outputs, independent of SDR white.
   bool absolute_luminance;
+  bool hlg;
   // Decode for a curve the named transfer function cannot express: an EOTF
   // exponent (0 = none) or a refcounted 3x1D LUT (NULL = none).
   float transfer_function_power;
@@ -729,6 +730,7 @@ struct wlr_scene_surface_color_state {
   const struct wlr_color_primaries* custom_primaries;
   struct wlr_color_luminances luminances;
   bool absolute_luminance;
+  bool hlg;
   // Decode for a curve the named field cannot express: an EOTF exponent
   // (0 = none) or a 3x1D LUT transform (NULL = none). Both are exact, so a
   // description that carries one renders without substitution.
@@ -1115,6 +1117,8 @@ void wlr_scene_buffer_set_corner_radii(struct wlr_scene_buffer* scene_buffer, st
  * coordinates. NULL or an empty box rounds the buffer's own destination box.
  */
 void wlr_scene_buffer_set_corner_box(struct wlr_scene_buffer* scene_buffer, const struct wlr_box* box);
+
+void wlr_scene_buffer_set_hlg(struct wlr_scene_buffer* scene_buffer, bool hlg);
 
 /**
  * Set the buffer's declared transfer function. Zero follows output SDR policy;

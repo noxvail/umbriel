@@ -65,6 +65,8 @@ namespace umbriel {
     switch (transferFunction) {
     case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ:
       return {.min = 0.005F, .max = 10000.0F, .reference = 203.0F};
+    case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG:
+      return {.min = 0.005F, .max = 1000.0F, .reference = 203.0F};
     case WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_BT1886:
       return {.min = 0.01F, .max = 100.0F, .reference = 100.0F};
     default:

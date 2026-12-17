@@ -1455,6 +1455,80 @@ out:
   return ok;
 }
 
+static bool test_scene_hlg(struct fixture* fixture) {
+  if (!enable_color_scene_output(fixture)) {
+    return false;
+  }
+  const float samples[2][4] = {{0.75f, 0.75f, 0.75f, 1.0f}, {0.75f, 0.625f, 0.5f, 1.0f}};
+  const float range[2][4] = {{0.25f, 0.25f, 0.25f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}};
+  struct wlr_buffer* source = create_linear_buffer(samples);
+  struct wlr_buffer* ramp = create_linear_buffer(range);
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = scene != NULL ? wlr_scene_output_create(scene, fixture->output) : NULL;
+  struct wlr_scene_buffer* content = scene != NULL ? wlr_scene_buffer_create(&scene->tree, source) : NULL;
+  bool ok = check(source && ramp && output && content, "create HLG scene");
+  if (!ok) {
+    goto out;
+  }
+  wlr_scene_output_set_direct_scanout_enabled(output, false);
+  wlr_scene_buffer_set_dest_size(content, TEST_WIDTH, TEST_HEIGHT);
+  wlr_scene_buffer_set_filter_mode(content, WLR_SCALE_FILTER_NEAREST);
+  wlr_scene_buffer_set_primaries(content, WLR_COLOR_NAMED_PRIMARIES_BT2020);
+  const struct wlr_color_luminances defaults = {.min = 0.005f, .max = 1000.0f, .reference = 203.0f};
+  wlr_scene_buffer_set_luminances(content, &defaults, false);
+  wlr_scene_buffer_set_hlg(content, true);
+  uint8_t shown[2][4] = {0};
+  wlr_scene_output_set_sdr_white_level(output, 40.0f);
+  ok = render_metadata_scene(fixture, output, true, shown) && ok;
+  const float white40[] = {40.69f, 40.69f, 40.69f};
+  const float color40[] = {37.34f, 20.35f, 11.84f};
+  ok = check_pq_scene_pixel(shown[0], white40, "HLG white follows 40-nit output") && ok;
+  ok = check_pq_scene_pixel(shown[1], color40, "HLG applies one luminance gain to all channels") && ok;
+  wlr_scene_output_set_sdr_white_level(output, 203.0f);
+  ok = render_metadata_scene(fixture, output, true, shown) && ok;
+  const float color203[] = {189.51f, 103.27f, 60.07f};
+  ok = check_pq_scene_pixel(shown[1], color203, "HLG follows a change in output white") && ok;
+  const struct wlr_color_luminances custom = {.min = 0.01f, .max = 1500.0f, .reference = 250.0f};
+  wlr_scene_buffer_set_luminances(content, &custom, false);
+  ok = render_metadata_scene(fixture, output, true, shown) && ok;
+  const float custom_color[] = {204.77f, 111.87f, 65.17f};
+  ok = check_pq_scene_pixel(shown[1], custom_color, "HLG uses explicit peak and reference luminance") && ok;
+  wlr_scene_buffer_set_luminances(content, &defaults, false);
+  wlr_scene_buffer_set_buffer(content, ramp);
+  ok = render_metadata_scene(fixture, output, true, shown) && ok;
+  const float shadow[] = {10.36f, 10.36f, 10.36f};
+  const float peak[] = {1000.0f, 1000.0f, 1000.0f};
+  ok = check_pq_scene_pixel(shown[0], shadow, "HLG quadratic segment") && ok;
+  ok = check_pq_scene_pixel(shown[1], peak, "HLG logarithmic segment") && ok;
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 64) <= 2 && abs((int)shown[1][0] - 254) <= 2, "HLG SDR conversion") && ok;
+  output->window_capture = true;
+  wlr_scene_output_set_sdr_white_level(output, 40.0f);
+  uint8_t captured[2][4] = {0};
+  ok = render_metadata_scene(fixture, output, false, captured) && ok;
+  ok = check(
+           codes_close(shown[0], captured[0], 1) && codes_close(shown[1], captured[1], 1),
+           "HLG window capture preserves relative brightness"
+       )
+      && ok;
+  wlr_scene_buffer_set_buffer(content, source);
+  wlr_scene_buffer_set_hlg(content, false);
+  wlr_scene_buffer_set_luminances(content, NULL, false);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 191) <= 2, "untagged SDR restored after HLG") && ok;
+out:
+  if (scene != NULL) {
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  if (source != NULL) {
+    wlr_buffer_drop(source);
+  }
+  if (ramp != NULL) {
+    wlr_buffer_drop(ramp);
+  }
+  return ok;
+}
+
 static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
   if (!enable_color_scene_output(fixture)) {
     return false;
@@ -4180,6 +4254,8 @@ int main(int argc, char* argv[]) {
     ok = test_scene_custom_bt1886(&fixture);
   } else if (strcmp(argv[1], "scene-scrgb-absolute-luminance") == 0) {
     ok = test_scene_scrgb_absolute_luminance(&fixture);
+  } else if (strcmp(argv[1], "scene-hlg") == 0) {
+    ok = test_scene_hlg(&fixture);
   } else if (strcmp(argv[1], "scene-hdr-sdr-fallback") == 0) {
     ok = test_scene_hdr_sdr_fallback(&fixture);
   } else if (strcmp(argv[1], "hdr-white-point") == 0) {

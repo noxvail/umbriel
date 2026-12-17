@@ -499,14 +499,21 @@ namespace {
 int main(int argc, char** argv) {
   State state;
   bool subsurface = false;
+  auto hdrTransfer = WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ;
+  bool customHlgLuminances = false;
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "custom") == 0) {
       state.custom = true;
       state.fillColor = 0xFF807060U;
+    } else if (std::strcmp(argv[i], "hlg") == 0 || std::strcmp(argv[i], "hlg-custom") == 0) {
+      hdrTransfer = WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG;
+      customHlgLuminances = std::strcmp(argv[i], "hlg-custom") == 0;
     } else if (std::strcmp(argv[i], "content-light") == 0) {
       state.contentLight = true;
     } else if (std::strcmp(argv[i], "v1") == 0) {
       state.requestedVersion = 1;
+    } else if (std::strcmp(argv[i], "v2") == 0) {
+      state.requestedVersion = 2;
     } else if (std::strcmp(argv[i], "v3") == 0) {
       state.requestedVersion = 3;
     } else if (std::strcmp(argv[i], "compound") == 0) {
@@ -1136,9 +1143,13 @@ int main(int argc, char** argv) {
     params = wp_color_manager_v1_create_parametric_creator(state.manager);
     const auto compoundTransfer = state.managerVersion == 1 ? WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_SRGB
                                                             : WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_COMPOUND_POWER_2_4;
-    wp_image_description_creator_params_v1_set_tf_named(
-        params, state.compound ? compoundTransfer : WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_ST2084_PQ
-    );
+    if (customHlgLuminances) {
+      wp_image_description_creator_params_v1_set_luminances(params, 100, 1500, 250);
+    }
+    if (hdrTransfer == WP_COLOR_MANAGER_V1_TRANSFER_FUNCTION_HLG && state.managerVersion == 1) {
+      wp_image_description_creator_params_v1_set_max_cll(params, customHlgLuminances ? 1500 : 1000);
+    }
+    wp_image_description_creator_params_v1_set_tf_named(params, state.compound ? compoundTransfer : hdrTransfer);
     wp_image_description_creator_params_v1_set_primaries_named(
         params, state.compound ? WP_COLOR_MANAGER_V1_PRIMARIES_SRGB : WP_COLOR_MANAGER_V1_PRIMARIES_BT2020
     );
