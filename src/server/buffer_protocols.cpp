@@ -32,6 +32,10 @@ namespace umbriel {
         throw std::runtime_error("failed to create linux-dmabuf global");
       }
     }
+    if (renderer->color_encodings != 0
+        && wlr_color_representation_manager_v1_create_with_renderer(display, 1, renderer) == nullptr) {
+      throw std::runtime_error("failed to create color-representation manager");
+    }
     m_explicitSync = drmFd >= 0 && renderer->features.timeline && backend->features.timeline;
     if (m_explicitSync) {
       if (wlr_linux_drm_syncobj_manager_v1_create(display, 1, drmFd) == nullptr) {

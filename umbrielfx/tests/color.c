@@ -9,6 +9,9 @@
 #include "umbrielfx/types/scene/presentation.h"
 #include "umbrielfx/types/scene/shadow.h"
 
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/util/transform.h>
@@ -1462,6 +1465,134 @@ out:
     wlr_buffer_drop(source);
   }
   return ok;
+}
+
+struct video_test_buffer {
+  struct wlr_buffer base;
+  struct wlr_dmabuf_attributes attrs;
+  struct wlr_buffer* storage;
+};
+
+static bool video_dmabuf(struct wlr_buffer* base, struct wlr_dmabuf_attributes* attrs) {
+  struct video_test_buffer* video = wl_container_of(base, video, base);
+  *attrs = video->attrs;
+  return true;
+}
+
+static void video_destroy(struct wlr_buffer* base) {
+  struct video_test_buffer* video = wl_container_of(base, video, base);
+  wlr_buffer_drop(video->storage);
+}
+
+static bool video_init(struct fixture* fixture, struct video_test_buffer* video, uint32_t format) {
+  static const struct wlr_buffer_impl impl = {.destroy = video_destroy, .get_dmabuf = video_dmabuf};
+  struct wlr_drm_format_set linear = {0};
+  wlr_drm_format_set_add(&linear, DRM_FORMAT_ARGB8888, DRM_FORMAT_MOD_LINEAR);
+  video->storage = wlr_allocator_create_buffer(
+      fixture->allocator, TEST_WIDTH, 2 * TEST_HEIGHT, wlr_drm_format_set_get(&linear, DRM_FORMAT_ARGB8888)
+  );
+  wlr_drm_format_set_finish(&linear);
+  if (video->storage == NULL) {
+    return false;
+  }
+  struct wlr_dmabuf_attributes* attrs = &video->attrs;
+  if (!wlr_buffer_get_dmabuf(video->storage, attrs)) {
+    goto fail;
+  }
+  attrs->format = format;
+  attrs->height = TEST_HEIGHT;
+  attrs->n_planes = 2;
+  attrs->fd[1] = attrs->fd[0];
+  attrs->stride[1] = attrs->stride[0];
+  attrs->offset[1] = attrs->offset[0] + TEST_HEIGHT * attrs->stride[0];
+  size_t size = attrs->offset[1] + TEST_HEIGHT / 2 * attrs->stride[1];
+  uint8_t* map = mmap(NULL, size, PROT_WRITE, MAP_SHARED, attrs->fd[0], 0);
+  if (map == MAP_FAILED) {
+    goto fail;
+  }
+  struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_WRITE | DMA_BUF_SYNC_START};
+  bool ok = ioctl(attrs->fd[0], DMA_BUF_IOCTL_SYNC, &sync) == 0;
+  if (ok) {
+    for (int plane = 0; plane < 2; ++plane) {
+      for (int y = 0; y < TEST_HEIGHT >> plane; ++y) {
+        uint8_t* row = map + attrs->offset[plane] + y * attrs->stride[plane];
+        for (int x = 0; x < TEST_WIDTH; ++x) {
+          bool cr = plane && (x & 1);
+          uint8_t value = cr && x >= 4 ? 192 : 128;
+          if (plane == 0 && y < 2) {
+            value = 235;
+          }
+          if (format == DRM_FORMAT_NV12) {
+            row[x] = value;
+          } else {
+            ((uint16_t*)row)[x] = (value * 4 + (plane == 0 ? 3 : cr ? 2 : 1)) << 6;
+          }
+        }
+      }
+    }
+    sync.flags = DMA_BUF_SYNC_WRITE | DMA_BUF_SYNC_END;
+    ok = ioctl(attrs->fd[0], DMA_BUF_IOCTL_SYNC, &sync) == 0;
+  }
+  munmap(map, size);
+  if (!ok) {
+    goto fail;
+  }
+  wlr_buffer_init(&video->base, &impl, TEST_WIDTH, TEST_HEIGHT);
+  return true;
+fail:
+  wlr_buffer_drop(video->storage);
+  return false;
+}
+
+static int test_scene_video(struct fixture* fixture, uint32_t format) {
+  const struct wlr_drm_format_set* formats = wlr_renderer_get_texture_formats(fixture->renderer, WLR_BUFFER_CAP_DMABUF);
+  if (!check(!wlr_drm_format_set_has(formats, format, DRM_FORMAT_MOD_INVALID), "no implicit YUV layout")) {
+    return EXIT_FAILURE;
+  }
+  if (!wlr_drm_format_set_has(formats, format, DRM_FORMAT_MOD_LINEAR)) {
+    fprintf(stderr, "linear %.4s import unavailable\n", (const char*)&format);
+    return 77;
+  }
+  struct video_test_buffer video = {0};
+  if (!enable_color_scene_output(fixture) || !check(video_init(fixture, &video, format), "allocate video planes")) {
+    return EXIT_FAILURE;
+  }
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = scene ? wlr_scene_output_create(scene, fixture->output) : NULL;
+  struct wlr_scene_buffer* content = scene ? wlr_scene_buffer_create(&scene->tree, &video.base) : NULL;
+  bool ok = check(output && content, "create video scene");
+  if (ok) {
+    wlr_scene_output_set_direct_scanout_enabled(output, false);
+    uint8_t shown[2][4] = {0};
+    const bool ten = format == DRM_FORMAT_P010;
+    const uint8_t defaults[][4] = {{130, 91, 207, 255}, {132, 92, 209, 255}};
+    const uint8_t bt709[][4] = {{130, 105, 216, 255}, {132, 105, 218, 255}};
+    const uint8_t centered[][4] = {{128, 101, 199, 255}, {129, 101, 200, 255}};
+    const uint8_t left[][4] = {{128, 91, 222, 255}, {129, 92, 223, 255}};
+    ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], defaults[ten], 1);
+    wlr_scene_buffer_set_color_encoding(content, WLR_COLOR_ENCODING_BT709);
+    ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], bt709[ten], 1) && ok;
+    wlr_scene_buffer_set_color_encoding(content, WLR_COLOR_ENCODING_BT2020);
+    wlr_scene_buffer_set_color_range(content, WLR_COLOR_RANGE_FULL);
+    ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], centered[ten], 1) && ok;
+    wlr_scene_buffer_set_chroma_location(content, WLR_COLOR_CHROMA_LOCATION_TYPE0);
+    ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], left[ten], 1) && ok;
+
+    const struct wlr_fbox crop = {.x = 0, .y = 2, .width = 4, .height = TEST_HEIGHT - 2};
+    const uint8_t neutral[][4] = {{128, 128, 128, 255}, {129, 128, 129, 255}};
+    wlr_scene_buffer_set_source_box(content, &crop);
+    for (int scale = 1; scale <= 2; ++scale) {
+      int width = (int)crop.width * scale;
+      wlr_scene_node_set_position(&content->node, TEST_WIDTH / 4 + 1 - width, TEST_HEIGHT / 2);
+      wlr_scene_buffer_set_dest_size(content, width, (int)crop.height * scale);
+      ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], neutral[ten], 1) && ok;
+    }
+  }
+  if (scene) {
+    wlr_scene_node_destroy(&scene->tree.node);
+  }
+  wlr_buffer_drop(&video.base);
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 static bool test_scene_hlg(struct fixture* fixture) {
@@ -4611,6 +4742,10 @@ int main(int argc, char* argv[]) {
     ok = test_scene_custom_bt1886(&fixture);
   } else if (strcmp(argv[1], "scene-scrgb-absolute-luminance") == 0) {
     ok = test_scene_scrgb_absolute_luminance(&fixture);
+  } else if (strcmp(argv[1], "scene-nv12") == 0 || strcmp(argv[1], "scene-p010") == 0) {
+    int result = test_scene_video(&fixture, strcmp(argv[1], "scene-nv12") == 0 ? DRM_FORMAT_NV12 : DRM_FORMAT_P010);
+    fixture_finish(&fixture);
+    return result;
   } else if (strcmp(argv[1], "scene-hlg") == 0) {
     ok = test_scene_hlg(&fixture);
   } else if (strcmp(argv[1], "scene-hdr-sdr-fallback") == 0) {

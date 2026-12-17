@@ -65,6 +65,13 @@ bool pixel_format_has_alpha(uint32_t fmt);
 /**
  * Return true if the DRM FourCC fmt belongs to a YCbCr colorspace family, false otherwise.
  */
+struct fx_yuv_format {
+  uint32_t luma;
+  uint32_t chroma;
+};
+
+const struct fx_yuv_format* fx_yuv_format_from_drm(uint32_t format);
+
 bool pixel_format_is_ycbcr(uint32_t fmt);
 
 #endif

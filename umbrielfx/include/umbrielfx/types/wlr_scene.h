@@ -307,6 +307,7 @@ struct wlr_scene_buffer {
   int sampling_reference_width, sampling_reference_height;
   // Normalized crop relative to the texel-snapped source box. Empty means uncropped.
   struct wlr_fbox sampling_source_crop;
+  enum wlr_color_chroma_location chroma_location;
 };
 
 /** A viewport for an output in the scene-graph */
@@ -685,6 +686,10 @@ void wlr_scene_buffer_set_primaries(struct wlr_scene_buffer* scene_buffer, enum 
 void wlr_scene_buffer_set_color_encoding(struct wlr_scene_buffer* scene_buffer, enum wlr_color_encoding encoding);
 
 void wlr_scene_buffer_set_color_range(struct wlr_scene_buffer* scene_buffer, enum wlr_color_range range);
+
+void wlr_scene_buffer_set_chroma_location(
+    struct wlr_scene_buffer* scene_buffer, enum wlr_color_chroma_location location
+);
 
 /**
  * Calls the buffer's frame_done signal.

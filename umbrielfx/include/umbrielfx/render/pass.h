@@ -130,6 +130,7 @@ bool fx_render_pass_end_animation_shadow(
 
 struct fx_render_texture_options {
   struct wlr_render_texture_options base;
+  enum wlr_color_chroma_location chroma_location;
   const struct wlr_box* clip_box; // Used to clip csd. Ignored if NULL
   struct fx_corner_fradii corners;
   // Multiplies the draw by this texture's alpha, placed at region_mask_box in render-buffer pixels. Ignored if NULL

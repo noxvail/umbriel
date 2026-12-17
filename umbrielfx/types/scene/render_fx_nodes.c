@@ -137,7 +137,7 @@ static void prepare_blur_region_sample(
     }
     enum wl_output_transform transform = wlr_output_transform_invert(mask->transform);
     transform = wlr_output_transform_compose(transform, data->transform);
-    scene_buffer_sampling_source(mask, sample->surface_box, transform, &snapped_source, &clamp);
+    scene_buffer_sampling_source(mask, sample->surface_box, transform, false, &snapped_source, &clamp);
     wlr_fbox_transform(&source, &source, mask->transform, mask->buffer_width, mask->buffer_height);
     wlr_fbox_transform(&snapped_source, &snapped_source, mask->transform, mask->buffer_width, mask->buffer_height);
     if (!wlr_fbox_empty(&clamp)) {

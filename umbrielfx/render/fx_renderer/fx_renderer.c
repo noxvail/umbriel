@@ -141,6 +141,11 @@ static inline void free_shaders(struct fx_renderer* renderer) {
   glDeleteProgram(renderer->shaders.quad_clip.program);
   glDeleteProgram(renderer->shaders.quad_round.program);
   glDeleteProgram(renderer->shaders.border.program);
+  for (int effects = 0; effects < 2; ++effects) {
+    for (int clamp = 0; clamp < 2; ++clamp) {
+      glDeleteProgram(renderer->shaders.tex_yuv[effects][clamp].program);
+    }
+  }
   glDeleteProgram(renderer->shaders.tex_rgba.program);
   glDeleteProgram(renderer->shaders.tex_rgbx.program);
   glDeleteProgram(renderer->shaders.tex_ext.program);
@@ -598,6 +603,16 @@ static bool link_shaders(struct fx_renderer* renderer) {
   }
 
   // Basic fragment shaders
+  if (renderer->wlr_renderer.color_encodings != 0) {
+    for (int effects = 0; effects < 2; ++effects) {
+      for (int clamp = 0; clamp < 2; ++clamp) {
+        if (!link_tex_program(&renderer->shaders.tex_yuv[effects][clamp], SHADER_SOURCE_TEXTURE_YUV, effects, clamp)) {
+          wlr_log(WLR_ERROR, "Could not link YUV shader");
+          goto error;
+        }
+      }
+    }
+  }
   if (!link_tex_program(&renderer->shaders.tex_rgba, SHADER_SOURCE_TEXTURE_RGBA, false, false)) {
     wlr_log(WLR_ERROR, "Could not link tex_RGBA shader");
     goto error;
@@ -719,7 +734,11 @@ struct wlr_renderer* fx_renderer_create_egl(struct wlr_egl* egl) {
     return NULL;
   }
   wlr_renderer_init(&renderer->wlr_renderer, &renderer_impl, WLR_BUFFER_CAP_DMABUF);
-  renderer->wlr_renderer.color_encodings = 0;
+  const struct wlr_drm_format_set* formats = wlr_egl_get_dmabuf_texture_formats(egl);
+  if (wlr_drm_format_set_get(formats, DRM_FORMAT_NV12) || wlr_drm_format_set_get(formats, DRM_FORMAT_P010)) {
+    renderer->wlr_renderer.color_encodings =
+        WLR_COLOR_ENCODING_BT601 | WLR_COLOR_ENCODING_BT709 | WLR_COLOR_ENCODING_BT2020;
+  }
   renderer->wlr_renderer.features.input_color_transform = true;
   renderer->wlr_renderer.features.output_color_transform = false;
 

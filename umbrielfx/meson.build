@@ -271,6 +271,8 @@ if build_tests
     'scene-custom-bt1886',
     'scene-scrgb-absolute-luminance',
     'scene-hlg',
+    'scene-nv12',
+    'scene-p010',
     'scene-hdr-sdr-fallback',
     'pacing-outputs',
     'hdr-white-point-math',

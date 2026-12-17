@@ -111,6 +111,8 @@ struct fx_framebuffer {
   bool capture_protected;
 
   EGLImageKHR image;
+  EGLImageKHR chroma_image;
+  GLuint chroma_tex;
   GLuint rbo;
   GLuint fbo;
   GLuint tex;
@@ -178,6 +180,10 @@ struct fx_texture {
 };
 
 struct fx_texture* fx_get_texture(struct wlr_texture* wlr_texture);
+
+static inline bool fx_texture_is_yuv(const struct fx_texture* texture) {
+  return texture->buffer != NULL && texture->buffer->chroma_tex != 0;
+}
 
 void fx_texture_destroy(struct fx_texture* texture);
 
@@ -285,6 +291,7 @@ struct fx_renderer {
     struct quad_round_shader quad_round;
     struct border_shader border;
 
+    struct tex_shader tex_yuv[2][2];
     struct tex_shader tex_rgba;
     struct tex_shader tex_rgbx;
     struct tex_shader tex_ext;

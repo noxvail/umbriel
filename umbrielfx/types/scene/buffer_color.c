@@ -101,4 +101,5 @@ void wlr_scene_buffer_copy_color(struct wlr_scene_buffer* dst, const struct wlr_
   wlr_scene_buffer_set_luminance_multiplier(dst, src->luminance_multiplier);
   wlr_scene_buffer_set_color_encoding(dst, src->color_encoding);
   wlr_scene_buffer_set_color_range(dst, src->color_range);
+  wlr_scene_buffer_set_chroma_location(dst, src->chroma_location);
 }

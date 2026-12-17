@@ -19,10 +19,10 @@ struct scene_buffer_draw {
   float luminance_multiplier;
 };
 
-// Fills everything but the options' texture, clip and blend mode. `node_box` is the node's transformed box.
+// Fills everything but the options' clip and blend mode. `node_box` is the node's transformed box.
 void scene_buffer_draw_init(
     struct scene_buffer_draw* draw, const struct render_list_entry* entry, const struct render_data* data,
-    const struct wlr_box* node_box
+    const struct wlr_box* node_box, struct wlr_texture* texture
 );
 
 #endif

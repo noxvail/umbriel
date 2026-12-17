@@ -2,6 +2,7 @@
 
 #include "render/color.h"
 #include "render/fx_renderer/effect.h"
+#include "render/fx_renderer/fx_renderer.h"
 #include "types/fx/clipped_region.h"
 #include "types/scene/effects.h"
 #include "types/scene/presentation.h"
@@ -78,7 +79,7 @@ void render_rect_entry(
 
 void scene_buffer_draw_init(
     struct scene_buffer_draw* draw, const struct render_list_entry* entry, const struct render_data* data,
-    const struct wlr_box* node_box
+    const struct wlr_box* node_box, struct wlr_texture* texture
 ) {
   struct wlr_scene_buffer* scene_buffer = wlr_scene_buffer_from_node(entry->node);
   const struct scene_presentation presentation = scene_presentation_transform(entry->node);
@@ -168,7 +169,8 @@ void scene_buffer_draw_init(
   }
 
   struct wlr_fbox src_box, sample_box;
-  scene_buffer_sampling_source(scene_buffer, dst_box, transform, &src_box, &sample_box);
+  const bool yuv = wlr_texture_is_fx(texture) && fx_texture_is_yuv(fx_get_texture(texture));
+  scene_buffer_sampling_source(scene_buffer, dst_box, transform, yuv, &src_box, &sample_box);
   const struct wlr_fbox crop = scene_buffer->sampling_source_crop;
   if (!wlr_fbox_empty(&crop)) {
     // Keep the base texture's texel alignment and sampling bounds, not those of the moving crop.
@@ -181,6 +183,7 @@ void scene_buffer_draw_init(
   draw->options = (struct fx_render_texture_options){
       .base =
           (struct wlr_render_texture_options){
+              .texture = texture,
               .src_box = src_box,
               .dst_box = dst_box,
               .transform = transform,
@@ -194,6 +197,7 @@ void scene_buffer_draw_init(
               .wait_timeline = scene_buffer->wait_timeline,
               .wait_point = scene_buffer->wait_point,
           },
+      .chroma_location = scene_buffer->chroma_location,
       .clip_box = has_corner_box ? &draw->corner_box : &draw->options.base.dst_box,
       .corners = fx_corner_radii_scale(buffer_corners, data->scale),
       .clipped_region = {0},

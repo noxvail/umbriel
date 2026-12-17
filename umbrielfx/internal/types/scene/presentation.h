@@ -44,7 +44,7 @@ struct wlr_fbox node_sampling_box(
 void scene_presentation_clip(struct wlr_scene_node* node, const struct render_data* data, pixman_region32_t* region);
 
 void scene_buffer_sampling_source(
-    const struct wlr_scene_buffer* scene_buffer, struct wlr_box dst_box, enum wl_output_transform transform,
+    const struct wlr_scene_buffer* scene_buffer, struct wlr_box dst_box, enum wl_output_transform transform, bool yuv,
     struct wlr_fbox* src_out, struct wlr_fbox* sample_out
 );
 
