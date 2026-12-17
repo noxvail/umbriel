@@ -2171,6 +2171,53 @@ get_or_create_lut_texture(struct fx_renderer* renderer, struct wlr_color_transfo
   return lut;
 }
 
+static void
+bind_yuv(struct tex_shader* shader, const struct fx_texture* texture, const struct fx_render_texture_options* options) {
+  float kr = 0.299f, kb = 0.114f;
+  if (options->base.color_encoding == WLR_COLOR_ENCODING_BT709) {
+    kr = 0.2126f;
+    kb = 0.0722f;
+  } else if (options->base.color_encoding == WLR_COLOR_ENCODING_BT2020) {
+    kr = 0.2627f;
+    kb = 0.0593f;
+  }
+  const float kg = 1.0f - kr - kb;
+  const bool p010 = texture->buffer->drm_format == DRM_FORMAT_P010;
+  const bool full = options->base.color_range == WLR_COLOR_RANGE_FULL;
+  const float sample_scale = p010 ? 65535.0f / 64.0f : 255.0f;
+  const float depth_scale = p010 ? 4.0f : 1.0f;
+  const float full_scale = p010 ? 1023.0f : 255.0f;
+  const float y = sample_scale / (full ? full_scale : 219.0f * depth_scale);
+  const float c = sample_scale / (full ? full_scale : 224.0f * depth_scale);
+  const float u = 2.0f * (1.0f - kb) * c;
+  const float v = 2.0f * (1.0f - kr) * c;
+  const float matrix[9] = {y, y, y, 0.0f, -kb * u / kg, u, v, -kr * v / kg, 0.0f};
+  const float offset = -depth_scale / sample_scale;
+  glUniformMatrix3fv(shader->yuv_matrix, 1, GL_FALSE, matrix);
+  glUniform3f(shader->yuv_offset, full ? 0.0f : 16.0f * offset, 128.0f * offset, 128.0f * offset);
+
+  const enum wlr_color_chroma_location location = options->chroma_location;
+  const bool left = location == WLR_COLOR_CHROMA_LOCATION_TYPE0
+      || location == WLR_COLOR_CHROMA_LOCATION_TYPE2
+      || location == WLR_COLOR_CHROMA_LOCATION_TYPE4;
+  const bool top = location == WLR_COLOR_CHROMA_LOCATION_TYPE2 || location == WLR_COLOR_CHROMA_LOCATION_TYPE3;
+  const bool bottom = location == WLR_COLOR_CHROMA_LOCATION_TYPE4 || location == WLR_COLOR_CHROMA_LOCATION_TYPE5;
+  const uint32_t width = texture->wlr_texture.width, height = texture->wlr_texture.height;
+  const float padded_width = width + (width & 1u);
+  const float padded_height = height + (height & 1u);
+  glUniform4f(
+      shader->chroma_transform, width / padded_width, height / padded_height, left ? 0.5f / padded_width : 0.0f,
+      (top          ? 0.5f
+           : bottom ? -0.5f
+                    : 0.0f)
+          / padded_height
+  );
+  glActiveTexture(GL_TEXTURE1);
+  glBindTexture(GL_TEXTURE_2D, texture->buffer->chroma_tex);
+  glUniform1i(shader->chroma_tex, 1);
+  glActiveTexture(GL_TEXTURE0);
+}
+
 void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct fx_render_texture_options* fx_options) {
   const struct wlr_render_texture_options* options = &fx_options->base;
   struct fx_renderer* renderer = pass->buffer->renderer;
@@ -2188,9 +2235,12 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   // the same fetch as before the clamp existed, so a driver only ever sees
   // the extra uniform on fractionally cropped surfaces.
   bool use_clamp = !wlr_fbox_empty(&fx_options->sample_box);
+  bool yuv = texture->buffer != NULL && texture->buffer->chroma_tex != 0;
   switch (texture->target) {
   case GL_TEXTURE_2D:
-    if (texture->has_alpha) {
+    if (yuv) {
+      shader = &renderer->shaders.tex_yuv[use_effects][use_clamp];
+    } else if (texture->has_alpha) {
       shader = use_clamp ? (use_effects ? &renderer->shaders.tex_clamp_effects_rgba : &renderer->shaders.tex_clamp_rgba)
                          : (use_effects ? &renderer->shaders.tex_effects_rgba : &renderer->shaders.tex_rgba);
     } else {
@@ -2328,6 +2378,9 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
 
   glUniform1i(shader->tex, 0);
   glUniform1f(shader->alpha, alpha);
+  if (yuv) {
+    bind_yuv(shader, texture, fx_options);
+  }
 
   struct wlr_color_primaries primaries_srgb;
   wlr_color_primaries_from_named(&primaries_srgb, WLR_COLOR_NAMED_PRIMARIES_SRGB);
@@ -2433,6 +2486,11 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
   pixman_region32_fini(&clip_region);
 
   glBindTexture(texture->target, 0);
+  if (yuv) {
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+  }
   if (source_lut != NULL) {
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);

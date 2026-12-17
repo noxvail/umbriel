@@ -139,6 +139,7 @@ struct fx_gradient {
 
 struct fx_render_texture_options {
   struct wlr_render_texture_options base;
+  enum wlr_color_chroma_location chroma_location;
   const struct wlr_box* clip_box; // Used to clip csd. Ignored if NULL
   struct fx_corner_fradii corners;
   float discard_transparent; // discard pixels with alpha < this; 0.0 discards nothing

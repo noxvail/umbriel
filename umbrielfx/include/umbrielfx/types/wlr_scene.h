@@ -369,6 +369,7 @@ struct wlr_scene_buffer {
   bool continuous_sampling;
   // Fixed desktop destination extent in source-buffer axes, for continuous mirrors.
   int sampling_reference_width, sampling_reference_height;
+  enum wlr_color_chroma_location chroma_location;
 };
 
 /** A viewport for an output in the scene-graph */
@@ -1163,6 +1164,10 @@ void wlr_scene_buffer_copy_color(struct wlr_scene_buffer* dst, const struct wlr_
 void wlr_scene_buffer_set_color_encoding(struct wlr_scene_buffer* scene_buffer, enum wlr_color_encoding encoding);
 
 void wlr_scene_buffer_set_color_range(struct wlr_scene_buffer* scene_buffer, enum wlr_color_range range);
+
+void wlr_scene_buffer_set_chroma_location(
+    struct wlr_scene_buffer* scene_buffer, enum wlr_color_chroma_location location
+);
 
 /**
  * Calls the buffer's frame_done signal.

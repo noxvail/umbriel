@@ -86,7 +86,7 @@ namespace umbriel {
     // Security-context clients only receive reviewed, ordinary application
     // protocols. New globals stay unavailable until they are classified here.
     // [[security_context_rule]] widens the set for matching clients.
-    constexpr std::array<std::string_view, 36> kAllowedSecurityContextGlobals{
+    constexpr std::array<std::string_view, 37> kAllowedSecurityContextGlobals{
         "wl_shm",
         "wl_drm",
         "zwp_linux_dmabuf_v1",
@@ -105,6 +105,7 @@ namespace umbriel {
         "wp_content_type_manager_v1",
         "wl_output",
         "wp_color_manager_v1",
+        "wp_color_representation_manager_v1",
         "xdg_wm_base",
         "xdg_toplevel_tag_manager_v1",
         "xdg_toplevel_drag_manager_v1",
@@ -508,6 +509,10 @@ namespace umbriel {
     m_scene = wlr_scene_create();
     if (linuxDmabuf != nullptr) {
       wlr_scene_set_linux_dmabuf_v1(m_scene, linuxDmabuf);
+    }
+    if (m_renderer->color_encodings != 0
+        && wlr_color_representation_manager_v1_create_with_renderer(m_display, 1, m_renderer) == nullptr) {
+      throw std::runtime_error("failed to create color-representation manager");
     }
     if (m_renderer->features.input_color_transform) {
       m_colorManager = std::make_unique<ColorManager>(*this);

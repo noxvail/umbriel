@@ -24,6 +24,7 @@ enum fx_tex_shader_source {
   SHADER_SOURCE_TEXTURE_RGBA = 1,
   SHADER_SOURCE_TEXTURE_RGBX = 2,
   SHADER_SOURCE_TEXTURE_EXTERNAL = 3,
+  SHADER_SOURCE_TEXTURE_YUV = 4,
 };
 
 struct shader_corner_radii {
@@ -144,6 +145,10 @@ struct tex_shader {
   GLint primaries_matrix;
   GLint lum_multiplier;
   GLint source_luminances;
+  GLint chroma_tex;
+  GLint chroma_transform;
+  GLint yuv_matrix;
+  GLint yuv_offset;
   GLint target_tf;
   GLint map_hdr_to_sdr;
   GLint source_lut;

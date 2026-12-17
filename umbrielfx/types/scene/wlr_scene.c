@@ -4,6 +4,7 @@
 #include "render/fx_renderer/animation_history.h"
 #include "render/fx_renderer/effect.h"
 #include "render/fx_renderer/fx_renderer.h"
+#include "render/pixel_format.h"
 #include "render/tracy.h"
 #include "types/fx/clipped_region.h"
 #include "types/scene/blur_damage.h"
@@ -39,6 +40,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/param.h>
+#include <wayland-protocols/linux-dmabuf-v1-enum.h>
 #include <wlr/backend.h>
 #include <wlr/config.h>
 #include <wlr/render/drm_syncobj.h>
@@ -1669,6 +1671,7 @@ void wlr_scene_buffer_copy_color(struct wlr_scene_buffer* dst, const struct wlr_
   wlr_scene_buffer_set_luminance_multiplier(dst, src->luminance_multiplier);
   wlr_scene_buffer_set_color_encoding(dst, src->color_encoding);
   wlr_scene_buffer_set_color_range(dst, src->color_range);
+  wlr_scene_buffer_set_chroma_location(dst, src->chroma_location);
 }
 
 void wlr_scene_buffer_set_color_encoding(
@@ -1688,6 +1691,17 @@ void wlr_scene_buffer_set_color_range(struct wlr_scene_buffer* scene_buffer, enu
   }
 
   scene_buffer->color_range = color_range;
+  scene_node_update(&scene_buffer->node, NULL);
+}
+
+void wlr_scene_buffer_set_chroma_location(
+    struct wlr_scene_buffer* scene_buffer, enum wlr_color_chroma_location location
+) {
+  if (scene_buffer->chroma_location == location) {
+    return;
+  }
+
+  scene_buffer->chroma_location = location;
   scene_node_update(&scene_buffer->node, NULL);
 }
 
@@ -2421,6 +2435,7 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
                 .wait_timeline = scene_buffer->wait_timeline,
                 .wait_point = scene_buffer->wait_point,
             },
+        .chroma_location = scene_buffer->chroma_location,
         .clip_box = has_corner_box ? &corner_box : &dst_box,
         .corners = fx_corner_radii_scale(buffer_corners, data->scale),
         .clipped_region = {0},
@@ -3047,6 +3062,31 @@ static bool construct_render_list_iterator(
   return false;
 }
 
+static void exclude_ycbcr_from_scanout(struct wlr_linux_dmabuf_feedback_v1* feedback) {
+  struct wlr_linux_dmabuf_feedback_v1_tranche* tranches = feedback->tranches.data;
+  for (size_t i = feedback->tranches.size / sizeof(*tranches); i > 0; --i) {
+    struct wlr_linux_dmabuf_feedback_v1_tranche* tranche = &tranches[i - 1];
+    if (!(tranche->flags & ZWP_LINUX_DMABUF_FEEDBACK_V1_TRANCHE_FLAGS_SCANOUT)) {
+      continue;
+    }
+    struct wlr_drm_format_set* set = &tranche->formats;
+    size_t kept = 0;
+    for (size_t j = 0; j < set->len; ++j) {
+      struct wlr_drm_format* format = &set->formats[j];
+      if (pixel_format_is_ycbcr(format->format)) {
+        wlr_drm_format_finish(format);
+      } else {
+        set->formats[kept++] = *format;
+      }
+    }
+    set->len = kept;
+    if (set->len == 0) {
+      wlr_drm_format_set_finish(set);
+      array_remove_at(&feedback->tranches, (i - 1) * sizeof(*tranche), sizeof(*tranche));
+    }
+  }
+}
+
 static void scene_buffer_send_dmabuf_feedback(
     const struct wlr_scene* scene, struct wlr_scene_buffer* scene_buffer,
     const struct wlr_linux_dmabuf_feedback_v1_init_options* options
@@ -3075,6 +3115,7 @@ static void scene_buffer_send_dmabuf_feedback(
 
   enum wl_output_transform preferred_buffer_transform = WL_OUTPUT_TRANSFORM_NORMAL;
   if (options->scanout_primary_output != NULL) {
+    exclude_ycbcr_from_scanout(&feedback);
     preferred_buffer_transform = options->scanout_primary_output->transform;
   }
 
@@ -3211,7 +3252,10 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
   bool is_color_repr_identity_full =
       buffer->color_encoding == WLR_COLOR_ENCODING_IDENTITY && buffer->color_range == WLR_COLOR_RANGE_FULL;
 
-  if (!(is_color_repr_none || is_color_repr_identity_full)) {
+  struct wlr_dmabuf_attributes dmabuf;
+  if (!(is_color_repr_none || is_color_repr_identity_full)
+      || buffer->chroma_location != WLR_COLOR_CHROMA_LOCATION_NONE
+      || (wlr_buffer_get_dmabuf(buffer->buffer, &dmabuf) && pixel_format_is_ycbcr(dmabuf.format))) {
     *status = WLR_SCENE_DIRECT_SCANOUT_COLOR;
     return SCANOUT_INELIGIBLE;
   }

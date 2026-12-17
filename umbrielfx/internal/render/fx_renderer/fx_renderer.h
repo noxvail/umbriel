@@ -109,6 +109,8 @@ struct fx_framebuffer {
   bool capture_protected;
 
   EGLImageKHR image;
+  EGLImageKHR chroma_image;
+  GLuint chroma_tex;
   GLuint rbo;
   GLuint fbo;
   GLuint tex;
@@ -284,6 +286,7 @@ struct fx_renderer {
     struct border_shader border;
     struct quad_grad_round_shader quad_grad_round;
 
+    struct tex_shader tex_yuv[2][2];
     struct tex_shader tex_rgba;
     struct tex_shader tex_rgbx;
     struct tex_shader tex_ext;

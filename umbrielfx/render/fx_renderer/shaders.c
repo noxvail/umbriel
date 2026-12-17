@@ -298,6 +298,12 @@ bool link_tex_program(struct tex_shader* shader, enum fx_tex_shader_source sourc
   shader->primaries_matrix = glGetUniformLocation(prog, "primaries_matrix");
   shader->lum_multiplier = glGetUniformLocation(prog, "lum_multiplier");
   shader->source_luminances = glGetUniformLocation(prog, "source_luminances");
+  if (source == SHADER_SOURCE_TEXTURE_YUV) {
+    shader->chroma_tex = glGetUniformLocation(prog, "chroma_tex");
+    shader->chroma_transform = glGetUniformLocation(prog, "chroma_transform");
+    shader->yuv_matrix = glGetUniformLocation(prog, "yuv_matrix");
+    shader->yuv_offset = glGetUniformLocation(prog, "yuv_offset");
+  }
   shader->target_tf = glGetUniformLocation(prog, "target_tf");
   shader->map_hdr_to_sdr = glGetUniformLocation(prog, "map_hdr_to_sdr");
   shader->source_lut = glGetUniformLocation(prog, "source_lut");

@@ -1,5 +1,6 @@
 #include "render/egl.h"
 #include "render/fx_renderer/fx_renderer.h"
+#include "render/pixel_format.h"
 
 #include <GLES2/gl2ext.h>
 #include <assert.h>
@@ -34,10 +35,37 @@ static bool framebuffer_uses_texture(const struct fx_framebuffer* buffer) {
       && buffer->drm_format != DRM_FORMAT_XBGR2101010;
 }
 
+static bool bind_plane(struct fx_renderer* renderer, EGLImageKHR image, GLuint* tex) {
+  if (*tex == 0) {
+    glGenTextures(1, tex);
+    if (*tex == 0) {
+      return false;
+    }
+    glBindTexture(GL_TEXTURE_2D, *tex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  } else {
+    glBindTexture(GL_TEXTURE_2D, *tex);
+  }
+  renderer->procs.glEGLImageTargetTexture2DOES(GL_TEXTURE_2D, image);
+  glBindTexture(GL_TEXTURE_2D, 0);
+  return glGetError() == GL_NO_ERROR;
+}
+
 GLuint fx_framebuffer_get_texture(struct fx_framebuffer* buffer) {
   struct fx_renderer* renderer = buffer->renderer;
   if (!renderer->procs.glEGLImageTargetTexture2DOES) {
     return 0;
+  }
+
+  if (buffer->chroma_image != EGL_NO_IMAGE_KHR) {
+    if (!bind_plane(renderer, buffer->image, &buffer->tex)
+        || !bind_plane(renderer, buffer->chroma_image, &buffer->chroma_tex)) {
+      return 0;
+    }
+    return buffer->tex;
   }
 
   const bool initial = buffer->tex == 0;
@@ -65,7 +93,7 @@ GLuint fx_framebuffer_get_texture(struct fx_framebuffer* buffer) {
 }
 
 GLuint fx_framebuffer_get_fbo(struct fx_framebuffer* buffer) {
-  if (buffer->external_only && !buffer->readback) {
+  if (buffer->chroma_image != EGL_NO_IMAGE_KHR || (buffer->external_only && !buffer->readback)) {
     wlr_log(WLR_ERROR, "DMA-BUF format is external-only");
     return 0;
   }
@@ -236,6 +264,31 @@ void fx_framebuffer_get_or_create_custom(
   }
 }
 
+static EGLImageKHR
+import_plane(struct wlr_egl* egl, const struct wlr_dmabuf_attributes* src, uint32_t format, int index) {
+  int width = index == 0 ? src->width : src->width / 2 + src->width % 2;
+  int height = index == 0 ? src->height : src->height / 2 + src->height % 2;
+  uint32_t bpp = (src->format == DRM_FORMAT_P010 ? 2u : 1u) << index;
+  if (src->fd[index] < 0
+      || src->stride[index] > INT32_MAX
+      || src->offset[index] > INT32_MAX
+      || (uint64_t)width * bpp > src->stride[index]) {
+    return EGL_NO_IMAGE_KHR;
+  }
+  struct wlr_dmabuf_attributes plane = {
+      .width = width,
+      .height = height,
+      .format = format,
+      .modifier = src->modifier,
+      .n_planes = 1,
+      .fd = {src->fd[index]},
+      .offset = {src->offset[index]},
+      .stride = {src->stride[index]},
+  };
+  bool external_only;
+  return wlr_egl_create_image_from_dmabuf(egl, &plane, &external_only);
+}
+
 struct fx_framebuffer* fx_framebuffer_get_or_create(struct fx_renderer* renderer, struct wlr_buffer* wlr_buffer) {
   struct wlr_addon* addon = wlr_addon_find(&wlr_buffer->addons, renderer, &buffer_addon_impl);
   if (addon) {
@@ -257,8 +310,22 @@ struct fx_framebuffer* fx_framebuffer_get_or_create(struct fx_renderer* renderer
   }
   buffer->drm_format = dmabuf.format;
 
-  // The image stays for sampling the buffer as a texture, also on readback targets.
-  buffer->image = wlr_egl_create_image_from_dmabuf(renderer->egl, &dmabuf, &buffer->external_only);
+  const struct fx_yuv_format* planes = fx_yuv_format_from_drm(dmabuf.format);
+  if (planes != NULL) {
+    if (dmabuf.n_planes != 2
+        || dmabuf.width <= 0
+        || dmabuf.height <= 0
+        || !wlr_drm_format_set_has(wlr_egl_get_dmabuf_texture_formats(renderer->egl), dmabuf.format, dmabuf.modifier)) {
+      goto error_buffer;
+    }
+    buffer->chroma_image = import_plane(renderer->egl, &dmabuf, planes->chroma, 1);
+    if (buffer->chroma_image == EGL_NO_IMAGE_KHR) {
+      goto error_buffer;
+    }
+    buffer->image = import_plane(renderer->egl, &dmabuf, planes->luma, 0);
+  } else {
+    buffer->image = wlr_egl_create_image_from_dmabuf(renderer->egl, &dmabuf, &buffer->external_only);
+  }
   if (buffer->image == EGL_NO_IMAGE_KHR) {
     goto error_buffer;
   }
@@ -275,6 +342,9 @@ struct fx_framebuffer* fx_framebuffer_get_or_create(struct fx_renderer* renderer
   return buffer;
 
 error_buffer:
+  if (buffer->chroma_image != EGL_NO_IMAGE_KHR) {
+    wlr_egl_destroy_image(renderer->egl, buffer->chroma_image);
+  }
   free(buffer);
   return NULL;
 }
@@ -396,10 +466,16 @@ void fx_framebuffer_destroy(struct fx_framebuffer* fx_buffer) {
     glDeleteFramebuffers(1, &fx_buffer->fbo);
     glDeleteRenderbuffers(1, &fx_buffer->rbo);
     glDeleteTextures(1, &fx_buffer->tex);
+    if (fx_buffer->chroma_tex != 0) {
+      glDeleteTextures(1, &fx_buffer->chroma_tex);
+    }
     glDeleteRenderbuffers(1, &fx_buffer->sb);
     wlr_egl_restore_context(&prev_ctx);
   }
 
   wlr_egl_destroy_image(fx_buffer->renderer->egl, fx_buffer->image);
+  if (fx_buffer->chroma_image != EGL_NO_IMAGE_KHR) {
+    wlr_egl_destroy_image(fx_buffer->renderer->egl, fx_buffer->chroma_image);
+  }
   free(fx_buffer);
 }

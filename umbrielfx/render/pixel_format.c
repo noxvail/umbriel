@@ -298,6 +298,19 @@ bool pixel_format_has_alpha(uint32_t fmt) {
   return true;
 }
 
+const struct fx_yuv_format* fx_yuv_format_from_drm(uint32_t format) {
+  static const struct fx_yuv_format nv12 = {DRM_FORMAT_R8, DRM_FORMAT_GR88};
+  static const struct fx_yuv_format p010 = {DRM_FORMAT_R16, DRM_FORMAT_GR1616};
+  switch (format) {
+  case DRM_FORMAT_NV12:
+    return &nv12;
+  case DRM_FORMAT_P010:
+    return &p010;
+  default:
+    return NULL;
+  }
+}
+
 bool pixel_format_is_ycbcr(uint32_t format) {
   switch (format) {
   case DRM_FORMAT_AYUV:

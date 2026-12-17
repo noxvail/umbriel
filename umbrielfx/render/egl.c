@@ -1,5 +1,6 @@
 #include "render/egl.h"
 
+#include "render/pixel_format.h"
 #include "util/env.h"
 
 #include <assert.h>
@@ -116,6 +117,26 @@ static void log_modifier(uint64_t modifier, bool external_only) {
   free(mod_name);
 }
 
+static void add_yuv_texture_formats(struct wlr_egl* egl, const struct wlr_drm_format_set* explicit_formats) {
+  for (size_t i = 0; i < explicit_formats->len; ++i) {
+    const struct wlr_drm_format* fmt = &explicit_formats->formats[i];
+    const struct fx_yuv_format* planes = fx_yuv_format_from_drm(fmt->format);
+    if (planes == NULL) {
+      continue;
+    }
+    for (size_t j = 0; j < fmt->len; ++j) {
+      uint64_t modifier = fmt->modifiers[j];
+      if (modifier != DRM_FORMAT_MOD_LINEAR && !(IS_AMD_FMT_MOD(modifier) && !AMD_FMT_MOD_GET(DCC, modifier))) {
+        continue;
+      }
+      if (wlr_drm_format_set_has(explicit_formats, planes->luma, modifier)
+          && wlr_drm_format_set_has(explicit_formats, planes->chroma, modifier)) {
+        wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt->format, modifier);
+      }
+    }
+  }
+}
+
 static void init_dmabuf_formats(struct wlr_egl* egl) {
   bool no_modifiers = env_parse_bool("WLR_EGL_NO_MODIFIERS");
   if (no_modifiers) {
@@ -130,6 +151,7 @@ static void init_dmabuf_formats(struct wlr_egl* egl) {
 
   wlr_log(WLR_DEBUG, "Supported DMA-BUF formats:");
 
+  struct wlr_drm_format_set explicit_formats = {0};
   bool has_modifiers = false;
   for (int i = 0; i < formats_len; i++) {
     EGLint fmt = formats[i];
@@ -146,6 +168,17 @@ static void init_dmabuf_formats(struct wlr_egl* egl) {
 
     has_modifiers = has_modifiers || modifiers_len > 0;
 
+    bool yuv = pixel_format_is_ycbcr(fmt);
+    for (int j = 0; j < modifiers_len; ++j) {
+      if (yuv || !external_only[j]) {
+        wlr_drm_format_set_add(&explicit_formats, fmt, modifiers[j]);
+      }
+    }
+    if (yuv) {
+      free(modifiers);
+      free(external_only);
+      continue;
+    }
     bool all_external_only = true;
     for (int j = 0; j < modifiers_len; j++) {
       wlr_drm_format_set_add(&egl->dmabuf_texture_formats, fmt, modifiers[j]);
@@ -188,6 +221,8 @@ static void init_dmabuf_formats(struct wlr_egl* egl) {
   }
   free(formats);
 
+  add_yuv_texture_formats(egl, &explicit_formats);
+  wlr_drm_format_set_finish(&explicit_formats);
   egl->has_modifiers = has_modifiers;
   if (!no_modifiers) {
     wlr_log(WLR_DEBUG, "EGL DMA-BUF format modifiers %s", has_modifiers ? "supported" : "unsupported");
