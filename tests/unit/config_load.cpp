@@ -1945,11 +1945,11 @@ UMBRIEL_TEST(outputHdrPolicyAndSdrWhiteLoad) {
   ConfigStore& store = umbriel::configStore();
   store.setRootPath(file.path(), true);
 
-  file.write("[output.DP-1]\nhdr = \"on\"\nsdr_white = 300\n");
+  file.write("[output.DP-1]\nhdr = \"on\"\nsdr_white = 40\n");
   CHECK(store.reload().success);
   CHECK_EQ(store.config().outputs.size(), size_t{1});
   CHECK(store.config().outputs[0].hdr == HdrMode::On);
-  CHECK_EQ(store.config().outputs[0].sdrWhite, 300.0F);
+  CHECK_EQ(store.config().outputs[0].sdrWhite, 40.0F);
 
   file.write("[output.DP-1]\nhdr = \"off\"\n");
   CHECK(store.reload().success);

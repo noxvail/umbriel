@@ -794,7 +794,7 @@ namespace umbriel {
     return std::isfinite(delta) && delta != 0.0 && std::fabs(delta) <= 0.9;
   }
 
-  bool validSdrWhiteNits(double nits) { return std::isfinite(nits) && nits >= 80.0 && nits <= 1000.0; }
+  bool validSdrWhiteNits(double nits) { return std::isfinite(nits) && nits >= 40.0 && nits <= 1000.0; }
 
   uint32_t mouseButtonFromName(std::string_view name) {
     const std::string lowered = toLower(name);

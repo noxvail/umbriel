@@ -408,7 +408,7 @@ namespace umbriel {
           return std::nullopt;
         }
         if (!validSdrWhiteNits(arg.nits)) {
-          fields.fail("\"nits\" must be 80 to 1000");
+          fields.fail("\"nits\" must be 40 to 1000");
           return std::nullopt;
         }
         return arg;

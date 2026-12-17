@@ -682,7 +682,7 @@ UMBRIEL_TEST(parsesOutputSdrWhiteAction) {
   CHECK_NEAR(sdrWhiteOf(bind), 120.5, 1e-9);
   CHECK_EQ(outputOf(bind), std::string{"vendor/panel"});
 
-  CHECK(parseAction("output-sdr-white 80", bind));
+  CHECK(parseAction("output-sdr-white 40", bind));
   CHECK(parseAction("output-sdr-white 1000", bind));
 }
 
@@ -692,7 +692,7 @@ UMBRIEL_TEST(rejectsMalformedOutputSdrWhiteArguments) {
   CHECK(!parseAction("output-sdr-white ''", bind));           // no level
   CHECK(!parseAction("output-sdr-white 200 --output", bind)); // flag without value
   CHECK(!parseAction("output-sdr-white 200 DP-1", bind));     // output must be a flag
-  CHECK(!parseAction("output-sdr-white 79", bind));           // below the configured floor
+  CHECK(!parseAction("output-sdr-white 39", bind));           // below the configured floor
   CHECK(!parseAction("output-sdr-white 1001", bind));         // above the configured ceiling
   CHECK(!parseAction("output-sdr-white abc", bind));
   CHECK(!parseAction("output-sdr-white nan", bind));
