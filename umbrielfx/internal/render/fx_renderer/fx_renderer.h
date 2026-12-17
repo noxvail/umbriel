@@ -179,6 +179,10 @@ struct fx_texture {
 
 struct fx_texture* fx_get_texture(struct wlr_texture* wlr_texture);
 
+static inline bool fx_texture_is_yuv(const struct fx_texture* texture) {
+  return texture->buffer != NULL && texture->buffer->chroma_tex != 0;
+}
+
 void fx_texture_destroy(struct fx_texture* texture);
 
 bool wlr_texture_is_fx(struct wlr_texture* wlr_texture);

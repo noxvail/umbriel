@@ -61,6 +61,11 @@ GLuint fx_framebuffer_get_texture(struct fx_framebuffer* buffer) {
   }
 
   if (buffer->chroma_image != EGL_NO_IMAGE_KHR) {
+    for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
+      if (error == GL_CONTEXT_LOST_KHR) {
+        return 0;
+      }
+    }
     if (!bind_plane(renderer, buffer->image, &buffer->tex)
         || !bind_plane(renderer, buffer->chroma_image, &buffer->chroma_tex)) {
       return 0;

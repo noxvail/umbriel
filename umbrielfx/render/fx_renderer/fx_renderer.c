@@ -535,7 +535,7 @@ static bool link_shaders(struct fx_renderer* renderer) {
       for (int clamp = 0; clamp < 2; ++clamp) {
         if (!link_tex_program(&renderer->shaders.tex_yuv[effects][clamp], SHADER_SOURCE_TEXTURE_YUV, effects, clamp)) {
           wlr_log(WLR_ERROR, "Could not link YUV shader");
-          return false;
+          goto error;
         }
       }
     }

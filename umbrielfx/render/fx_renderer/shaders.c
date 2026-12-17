@@ -301,6 +301,7 @@ bool link_tex_program(struct tex_shader* shader, enum fx_tex_shader_source sourc
   if (source == SHADER_SOURCE_TEXTURE_YUV) {
     shader->chroma_tex = glGetUniformLocation(prog, "chroma_tex");
     shader->chroma_transform = glGetUniformLocation(prog, "chroma_transform");
+    shader->chroma_sample_bounds = sample_clamp ? glGetUniformLocation(prog, "chroma_sample_bounds") : -1;
     shader->yuv_matrix = glGetUniformLocation(prog, "yuv_matrix");
     shader->yuv_offset = glGetUniformLocation(prog, "yuv_offset");
   }

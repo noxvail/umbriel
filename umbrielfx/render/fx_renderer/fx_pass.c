@@ -2171,6 +2171,11 @@ get_or_create_lut_texture(struct fx_renderer* renderer, struct wlr_color_transfo
   return lut;
 }
 
+static float chroma_center(double luma_texel, float padded_size) {
+  const double center = 2.0 * floor(luma_texel / 2.0) + 1.0;
+  return fmin(fmax(center, 1.0), padded_size - 1.0) / padded_size;
+}
+
 static void
 bind_yuv(struct tex_shader* shader, const struct fx_texture* texture, const struct fx_render_texture_options* options) {
   float kr = 0.299f, kb = 0.114f;
@@ -2212,6 +2217,13 @@ bind_yuv(struct tex_shader* shader, const struct fx_texture* texture, const stru
                     : 0.0f)
           / padded_height
   );
+  if (shader->chroma_sample_bounds >= 0) {
+    const struct wlr_fbox crop = options->sample_box;
+    glUniform4f(
+        shader->chroma_sample_bounds, chroma_center(crop.x, padded_width), chroma_center(crop.y, padded_height),
+        chroma_center(crop.x + crop.width - 1, padded_width), chroma_center(crop.y + crop.height - 1, padded_height)
+    );
+  }
   glActiveTexture(GL_TEXTURE1);
   glBindTexture(GL_TEXTURE_2D, texture->buffer->chroma_tex);
   glUniform1i(shader->chroma_tex, 1);
@@ -2231,11 +2243,8 @@ void fx_render_pass_add_texture(struct fx_gles_render_pass* pass, const struct f
 
   bool use_effects =
       !fx_corner_fradii_is_empty(&fx_options->corners) || clipped_fregion_is_valid(&fx_options->clipped_region);
-  // A non-empty sample box selects the clamp variant. Everything else runs
-  // the same fetch as before the clamp existed, so a driver only ever sees
-  // the extra uniform on fractionally cropped surfaces.
-  bool use_clamp = !wlr_fbox_empty(&fx_options->sample_box);
-  bool yuv = texture->buffer != NULL && texture->buffer->chroma_tex != 0;
+  const bool use_clamp = !wlr_fbox_empty(&fx_options->sample_box);
+  const bool yuv = fx_texture_is_yuv(texture);
   switch (texture->target) {
   case GL_TEXTURE_2D:
     if (yuv) {

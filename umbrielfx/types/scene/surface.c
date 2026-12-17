@@ -399,6 +399,30 @@ void wlr_scene_surface_update_color(struct wlr_scene_surface* scene_surface) {
   wlr_scene_buffer_set_luminance_multiplier(scene_surface->buffer, state.luminance_multiplier);
 }
 
+static void update_color_representation(struct wlr_surface* surface, struct wlr_scene_buffer* scene_buffer) {
+  enum wlr_color_encoding color_encoding = WLR_COLOR_ENCODING_NONE;
+  enum wlr_color_range color_range = WLR_COLOR_RANGE_NONE;
+  enum wlr_color_chroma_location chroma_location = WLR_COLOR_CHROMA_LOCATION_NONE;
+  const struct wlr_color_representation_v1_surface_state* color_repr =
+      wlr_color_representation_v1_get_surface_state(surface);
+  if (color_repr != NULL) {
+    if (color_repr->coefficients != 0) {
+      color_encoding = wlr_color_representation_v1_color_encoding_to_wlr(color_repr->coefficients);
+    }
+    if (color_repr->range != 0) {
+      color_range = wlr_color_representation_v1_color_range_to_wlr(color_repr->range);
+    }
+    if (color_repr->chroma_location >= WP_COLOR_REPRESENTATION_SURFACE_V1_CHROMA_LOCATION_TYPE_0
+        && color_repr->chroma_location <= WP_COLOR_REPRESENTATION_SURFACE_V1_CHROMA_LOCATION_TYPE_5) {
+      chroma_location = wlr_color_representation_v1_chroma_location_to_wlr(color_repr->chroma_location);
+    }
+  }
+
+  wlr_scene_buffer_set_color_encoding(scene_buffer, color_encoding);
+  wlr_scene_buffer_set_color_range(scene_buffer, color_range);
+  wlr_scene_buffer_set_chroma_location(scene_buffer, chroma_location);
+}
+
 static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   struct wlr_scene_buffer* scene_buffer = scene_surface->buffer;
   struct wlr_surface* surface = scene_surface->surface;
@@ -447,28 +471,11 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
     }
   }
 
+  update_color_representation(surface, scene_buffer);
   if (width <= 0 || height <= 0) {
     wlr_scene_buffer_set_buffer(scene_buffer, NULL);
     pixman_region32_fini(&opaque);
     return;
-  }
-
-  enum wlr_color_encoding color_encoding = WLR_COLOR_ENCODING_NONE;
-  enum wlr_color_range color_range = WLR_COLOR_RANGE_NONE;
-  enum wlr_color_chroma_location chroma_location = WLR_COLOR_CHROMA_LOCATION_NONE;
-  const struct wlr_color_representation_v1_surface_state* color_repr =
-      wlr_color_representation_v1_get_surface_state(surface);
-  if (color_repr != NULL) {
-    if (color_repr->coefficients != 0) {
-      color_encoding = wlr_color_representation_v1_color_encoding_to_wlr(color_repr->coefficients);
-    }
-    if (color_repr->range != 0) {
-      color_range = wlr_color_representation_v1_color_range_to_wlr(color_repr->range);
-    }
-    if (color_repr->chroma_location >= WP_COLOR_REPRESENTATION_SURFACE_V1_CHROMA_LOCATION_TYPE_0
-        && color_repr->chroma_location <= WP_COLOR_REPRESENTATION_SURFACE_V1_CHROMA_LOCATION_TYPE_5) {
-      chroma_location = wlr_color_representation_v1_chroma_location_to_wlr(color_repr->chroma_location);
-    }
   }
 
   int dest_width = width;
@@ -489,9 +496,6 @@ static void surface_reconfigure(struct wlr_scene_surface* scene_surface) {
   wlr_scene_buffer_set_transform(scene_buffer, state->transform);
   surface_update_opacity(scene_surface);
   wlr_scene_surface_update_color(scene_surface);
-  wlr_scene_buffer_set_color_encoding(scene_buffer, color_encoding);
-  wlr_scene_buffer_set_color_range(scene_buffer, color_range);
-  wlr_scene_buffer_set_chroma_location(scene_buffer, chroma_location);
 
   scene_buffer_unmark_client_buffer(scene_buffer);
 

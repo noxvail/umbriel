@@ -1510,6 +1510,9 @@ static bool video_init(struct fixture* fixture, struct video_test_buffer* video,
         for (int x = 0; x < TEST_WIDTH; ++x) {
           bool cr = plane && (x & 1);
           uint8_t value = cr && x >= 4 ? 192 : 128;
+          if (plane == 0 && y < 2) {
+            value = 235;
+          }
           if (format == DRM_FORMAT_NV12) {
             row[x] = value;
           } else {
@@ -1564,6 +1567,16 @@ static bool test_scene_video(struct fixture* fixture, uint32_t format) {
     ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], centered[ten], 1) && ok;
     wlr_scene_buffer_set_chroma_location(content, WLR_COLOR_CHROMA_LOCATION_TYPE0);
     ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], left[ten], 1) && ok;
+
+    const struct wlr_fbox crop = {.x = 0, .y = 2, .width = 4, .height = TEST_HEIGHT - 2};
+    const uint8_t neutral[][4] = {{128, 128, 128, 255}, {129, 128, 129, 255}};
+    wlr_scene_buffer_set_source_box(content, &crop);
+    for (int scale = 1; scale <= 2; ++scale) {
+      int width = (int)crop.width * scale;
+      wlr_scene_node_set_position(&content->node, TEST_WIDTH / 4 + 1 - width, TEST_HEIGHT / 2);
+      wlr_scene_buffer_set_dest_size(content, width, (int)crop.height * scale);
+      ok = render_metadata_scene(fixture, output, false, shown) && codes_close(shown[0], neutral[ten], 1) && ok;
+    }
   }
   if (scene) {
     wlr_scene_node_destroy(&scene->tree.node);

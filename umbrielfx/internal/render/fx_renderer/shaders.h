@@ -147,6 +147,7 @@ struct tex_shader {
   GLint source_luminances;
   GLint chroma_tex;
   GLint chroma_transform;
+  GLint chroma_sample_bounds;
   GLint yuv_matrix;
   GLint yuv_offset;
   GLint target_tf;

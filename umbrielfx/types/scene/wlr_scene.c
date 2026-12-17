@@ -2113,7 +2113,7 @@ bool scene_blur_node_effective(
 // pixels that no other node paints, such as the content hole punched
 // through a border.
 static void snap_buffer_source_box(
-    const struct wlr_scene_buffer* scene_buffer, const struct wlr_texture* texture, struct wlr_box dst_box,
+    const struct wlr_scene_buffer* scene_buffer, struct wlr_texture* texture, struct wlr_box dst_box,
     enum wl_output_transform transform, struct wlr_fbox* src_out, struct wlr_fbox* sample_out
 ) {
   struct wlr_fbox src_box = scene_buffer->src_box;
@@ -2183,11 +2183,14 @@ static void snap_buffer_source_box(
   }
   // Fractional sampling can put an edge fragment within half a texel of an
   // integer crop boundary. Bilinear filtering must not pull in CSD padding.
-  if (scene_buffer->continuous_sampling && !wlr_fbox_empty(&sample_box)) {
-    crosses_crop_edge |= sample_box.x > 0
+  if (!crosses_crop_edge && !wlr_fbox_empty(&sample_box)) {
+    const bool cropped = sample_box.x > 0
         || sample_box.y > 0
         || sample_box.x + sample_box.width < texture->width
         || sample_box.y + sample_box.height < texture->height;
+    crosses_crop_edge = cropped
+        && (scene_buffer->continuous_sampling
+            || (wlr_texture_is_fx(texture) && fx_texture_is_yuv(fx_get_texture(texture))));
   }
   if (!crosses_crop_edge) {
     sample_box = (struct wlr_fbox){0};

@@ -80,6 +80,9 @@ uniform float discard_transparent;
 // an interior crop, including its integer edges. Clamp to the retained texel
 // centers so the client's transparent CSD margin cannot bleed into the content.
 uniform vec4 sample_bounds;
+#if SOURCE == SOURCE_TEXTURE_YUV
+uniform vec4 chroma_sample_bounds;
+#endif
 #define SAMPLE_UV clamp(v_texcoord, sample_bounds.xy, sample_bounds.zw)
 #else
 #define SAMPLE_UV v_texcoord
@@ -93,6 +96,9 @@ vec4 sample_texture() {
 #elif SOURCE == SOURCE_TEXTURE_YUV
   vec2 uv = SAMPLE_UV;
   vec2 chroma_uv = uv * chroma_transform.xy + chroma_transform.zw;
+#if SAMPLE_CLAMP
+  chroma_uv = clamp(chroma_uv, chroma_sample_bounds.xy, chroma_sample_bounds.zw);
+#endif
   vec3 yuv = vec3(texture2D(tex, uv).r, texture2D(chroma_tex, chroma_uv).rg);
   return vec4(clamp(yuv_matrix * (yuv + yuv_offset), 0.0, 1.0), 1.0);
 #endif
