@@ -1,5 +1,6 @@
 #include "server/syncobj_acquire_barrier.h"
 
+#include "server/frame_pacing.h"
 #include "wlr.h"
 
 #include <cstdint>
@@ -34,6 +35,7 @@ namespace umbriel {
       std::erase(watch->locks, lock);
       const uint32_t seq = lock->seq;
       delete lock;
+      FramePacing::fenceReady(watch->surface, seq);
       // May apply the cached state, and with it every later one no other lock holds back.
       wlr_surface_unlock_cached(watch->surface, seq);
     }

@@ -42,6 +42,22 @@ struct wlr_output* umbrielfx_surface_frame_pacing_output(struct wlr_surface* sur
   return frame_pacing_output;
 }
 
+struct wlr_output* umbrielfx_surface_single_desktop_output(struct wlr_surface* surface) {
+  struct wlr_output* output = NULL;
+  struct wlr_surface_output* entry;
+  wl_list_for_each(entry, &surface->current_outputs, link) {
+    // Only desktop outputs have an Umbriel Output in data. Capture mirrors do not drive presentation.
+    if (entry->suspended || !entry->output->enabled || !entry->output->data) {
+      continue;
+    }
+    if (output) {
+      return NULL;
+    }
+    output = entry->output;
+  }
+  return output;
+}
+
 static int get_tf_preference(enum wlr_color_transfer_function tf) {
   switch (tf) {
   case WLR_COLOR_TRANSFER_FUNCTION_GAMMA22:

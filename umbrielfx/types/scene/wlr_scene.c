@@ -2366,17 +2366,15 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
     if (scene_buffer->luminances.reference > 0.0f) {
       src_lum = scene_buffer->luminances;
     }
-    if (scene_buffer->luminances.reference == 0.0f
-        && scene_buffer->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ
-        && data->output->sdr_white_level > 0.0f) {
+    const bool pq_source = source_tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+    if (scene_buffer->luminances.reference == 0.0f && pq_source && data->output->sdr_white_level > 0.0f) {
       src_lum.reference = data->output->sdr_white_level;
     }
     wlr_color_transfer_function_get_default_luminance(WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
     // Custom descriptions anchor their black at blend zero and reference white
     // at blend one. Keep the established default conversion for named content.
     const bool capture_white = data->output->window_capture && data->output->sdr_white_level > 0.0f;
-    const bool hdr_source = source_tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ || src_lum.max > src_lum.reference;
-    const float reference = capture_white && hdr_source && !scene_buffer->absolute_luminance
+    const float reference = capture_white && pq_source && !scene_buffer->absolute_luminance
         ? data->output->sdr_white_level
         : src_lum.reference - src_lum.min;
     float luminance_multiplier = scene_buffer->luminances.reference > 0.0f
@@ -2420,10 +2418,8 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
         .sampling_box = scene_buffer->continuous_sampling ? node_sampling_box(&logical_dst_box, data, &presentation)
                                                           : (struct wlr_fbox){0},
         .luminances = scene_buffer->luminances.reference > 0.0f ? &scene_buffer->luminances : NULL,
-        .map_hdr_to_sdr = !data->hdr
-            && (source_tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ
-                || scene_buffer->absolute_luminance
-                || src_lum.max > src_lum.reference),
+        .map_hdr_to_sdr =
+            !data->hdr && (pq_source || scene_buffer->absolute_luminance || src_lum.max > src_lum.reference),
         .transfer_function_power = scene_buffer->transfer_function_power,
         .decode_transform = scene_buffer->decode_transform,
     };

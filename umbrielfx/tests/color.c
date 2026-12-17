@@ -2,6 +2,7 @@
 #include "render_fixture.h"
 
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
 
 static bool submit_solid_frame(struct wlr_render_pass* pass, int width, int height, float red) {
   wlr_render_pass_add_rect(
@@ -1524,6 +1525,13 @@ static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
        )
       && ok;
 
+  output->window_capture = true;
+  wlr_scene_output_set_sdr_white_level(output, 320.0f);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 244) <= 2, "window capture uses monitor white for scRGB") && ok;
+  output->window_capture = false;
+  wlr_scene_output_set_sdr_white_level(output, 203.0f);
+
   // Explicit linear SDR remains unchanged, including peak white. Ordinary SDR
   // is not passed through an HDR shoulder merely because it uses linear data.
   wlr_scene_buffer_set_buffer(content, sources[1]);
@@ -1547,6 +1555,21 @@ static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
            "custom gamma HDR compresses highlights while preserving midtones below the knee"
        )
       && ok;
+
+  output->window_capture = true;
+  const float white_levels[] = {40.0f, 320.0f};
+  for (size_t i = 0; i < sizeof(white_levels) / sizeof(white_levels[0]); i++) {
+    wlr_scene_output_set_sdr_white_level(output, white_levels[i]);
+    uint8_t captured[2][4] = {0};
+    ok = render_metadata_scene(fixture, output, false, captured) && ok;
+    ok = check(
+             codes_close(captured[0], shown[0], 1) && codes_close(captured[1], shown[1], 1),
+             "window capture preserves relative HDR highlights and midtones across monitor white levels"
+         )
+        && ok;
+  }
+  output->window_capture = false;
+  wlr_scene_output_set_sdr_white_level(output, 203.0f);
 
   wlr_scene_buffer_set_buffer(content, sources[2]);
   wlr_scene_buffer_set_transfer_function(content, WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ);
@@ -4097,12 +4120,32 @@ static bool test_blur_region_alignment(struct fixture* fixture, bool full_surfac
   return check(ok, "blur region follows panel-local pixel alignment");
 }
 
+static bool test_pacing_outputs(void) {
+  struct wlr_surface surface = {0};
+  wl_list_init(&surface.current_outputs);
+  struct wlr_output desktop = {.enabled = true, .data = &surface};
+  struct wlr_output mirror = {.enabled = true};
+  struct wlr_surface_output first = {.output = &desktop};
+  struct wlr_surface_output second = {.output = &mirror};
+  wl_list_insert(&surface.current_outputs, &second.link);
+  bool ok = check(!umbrielfx_surface_single_desktop_output(&surface), "capture alone has no desktop cadence");
+  wl_list_insert(&surface.current_outputs, &first.link);
+  ok = check(umbrielfx_surface_single_desktop_output(&surface) == &desktop, "ignore window capture") && ok;
+  mirror.data = &surface;
+  ok = check(!umbrielfx_surface_single_desktop_output(&surface), "two displays disable prediction") && ok;
+  second.suspended = true;
+  return check(umbrielfx_surface_single_desktop_output(&surface) == &desktop, "ignore suspended outputs") && ok;
+}
+
 int main(int argc, char* argv[]) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s CASE\n", argv[0]);
     return EXIT_FAILURE;
   }
 
+  if (strcmp(argv[1], "pacing-outputs") == 0) {
+    return test_pacing_outputs() ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (strcmp(argv[1], "hdr-white-point-math") == 0) {
     return test_hdr_white_point_math() ? EXIT_SUCCESS : EXIT_FAILURE;
   }

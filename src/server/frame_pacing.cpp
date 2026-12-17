@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <deque>
+#include <list>
 #include <optional>
 #include <sys/timerfd.h>
 #include <unistd.h>
@@ -49,11 +50,39 @@ namespace umbriel {
   } // namespace
 
   struct FramePacing::Surface {
+    struct ChildDeadline {
+      FramePacing& owner;
+      wlr_surface* child;
+      uint64_t target;
+      wl_listener detached{};
+
+      ChildDeadline(FramePacing& owner, wlr_surface* child, uint64_t target)
+          : owner(owner), child(child), target(target) {
+        detached.notify = [](wl_listener* listener, void*) {
+          ChildDeadline* self = wl_container_of(listener, self, detached);
+          wl_list_remove(&listener->link);
+          self->child = nullptr;
+          self->owner.m_dirty = true;
+        };
+        wl_signal_add(&wlr_subsurface_try_from_wlr_surface(child)->events.destroy, &detached);
+      }
+
+      ~ChildDeadline() {
+        if (child) {
+          wl_list_remove(&detached.link);
+        }
+      }
+      ChildDeadline(const ChildDeadline&) = delete;
+      ChildDeadline& operator=(const ChildDeadline&) = delete;
+    };
+
+    using Children = std::list<ChildDeadline>;
+
     struct Pending {
       bool set = false;
       bool wait = false;
       std::optional<uint64_t> timestamp;
-      uint64_t childDeadline = 0;
+      Children children;
     } pending;
 
     struct Commit {
@@ -63,6 +92,7 @@ namespace umbriel {
       uint64_t timestamp;
       bool locked;
       bool predictable;
+      Children children;
       bool requested = false;
     };
 
@@ -72,15 +102,19 @@ namespace umbriel {
     wl_resource* timer = nullptr;
     std::deque<Commit> queue;
     uint64_t barrierExpiry = 0;
+    wl_list active{};
     wl_listener clientCommit{};
     wl_listener commit{};
     wl_listener destroySurface{};
 
+    static void onClientCommit(wl_listener* listener, void*) {
+      Surface* self = wl_container_of(listener, self, clientCommit);
+      self->submitted();
+    }
+
     Surface(FramePacing& owner, wlr_surface* surface) : owner(owner), surface(surface) {
-      clientCommit.notify = [](wl_listener* listener, void*) {
-        Surface* self = wl_container_of(listener, self, clientCommit);
-        self->submitted();
-      };
+      wl_list_init(&active);
+      clientCommit.notify = onClientCommit;
       commit.notify = [](wl_listener* listener, void*) {
         Surface* self = wl_container_of(listener, self, commit);
         self->applied();
@@ -95,6 +129,10 @@ namespace umbriel {
     }
 
     ~Surface() {
+      if (!wl_list_empty(&active)) {
+        wl_list_remove(&active);
+        owner.m_dirty = true;
+      }
       wl_list_remove(&clientCommit.link);
       wl_list_remove(&commit.link);
       wl_list_remove(&destroySurface.link);
@@ -106,18 +144,38 @@ namespace umbriel {
       }
     }
 
+    void addChild(wlr_surface* child, uint64_t target) {
+      pending.children.remove_if([](const ChildDeadline& item) { return !item.child; });
+      for (auto& item : pending.children) {
+        if (item.child == child) {
+          item.target = std::max(item.target, target);
+          return;
+        }
+      }
+      pending.children.emplace_back(owner, child, target);
+    }
+
+    uint64_t targetTime(uint64_t own, const Children& children) const {
+      for (const auto& item : children) {
+        if (item.child && syncParent(item.child) == surface) {
+          own = std::max(own, item.target);
+        }
+      }
+      return own;
+    }
+
     void submitted() {
-      const Pending state = std::exchange(pending, {});
-      if (!state.set && !state.wait && !state.timestamp && !state.childDeadline) {
+      Pending state = std::exchange(pending, {});
+      if (!state.set && !state.wait && !state.timestamp && state.children.empty()) {
         return;
       }
-      const uint64_t target = std::max(state.timestamp.value_or(0), state.childDeadline);
+      const uint64_t timestamp = state.timestamp.value_or(0);
+      const uint64_t target = targetTime(timestamp, state.children);
       auto* parent = syncParent(surface);
       const uint64_t now = nowNs();
       if (parent && target > now) {
-        // Keep the child lock too: set_desync may release wlroots' lock before the parent commits.
-        auto& deadline = owner.track(parent).pending.childDeadline;
-        deadline = std::max(deadline, target);
+        // Keep the child lock too: set_desync can release wlroots' lock before the parent commits.
+        owner.track(parent).addChild(surface, target);
       }
       // A queued SET may still be waiting for a buffer fence or a timestamp.
       const bool wait = state.wait && !parent && (barrierExpiry > now || !queue.empty());
@@ -126,14 +184,22 @@ namespace umbriel {
         return;
       }
       const uint32_t seq = lock ? wlr_surface_lock_pending(surface) : surface->pending.seq;
-      queue.push_back({seq, state.set, wait, target, lock, !parent && !state.childDeadline && target > now});
+      const bool predictable = !parent && state.children.empty() && timestamp > now;
+      queue.push_back({seq, state.set, wait, timestamp, lock, predictable, std::move(state.children)});
       if (queue.size() == 1) {
         schedule();
       }
     }
 
     void applied() {
-      if (queue.empty() || queue.front().seq != surface->current.seq) {
+      if (queue.empty()) {
+        return;
+      }
+      if (queue.front().seq != surface->current.seq) {
+        // The commit ahead of our timed state just drained.
+        if (waiting() && queue.front().predictable) {
+          owner.m_dirty = true;
+        }
         return;
       }
       if (queue.front().set) {
@@ -147,55 +213,65 @@ namespace umbriel {
 
     uint64_t deadline() const {
       const Commit& head = queue.front();
-      return head.wait ? std::max(head.timestamp, barrierExpiry) : head.timestamp;
+      const uint64_t target = targetTime(head.timestamp, head.children);
+      return head.wait ? std::max(target, barrierExpiry) : target;
     }
 
     bool waiting() const { return !queue.empty() && queue.front().locked; }
 
     wlr_output* singleOutput() const {
-      if (!surface->mapped || wl_list_length(&surface->current_outputs) != 1 || syncParent(surface)) {
+      if (!surface->mapped || syncParent(surface)) {
         return nullptr;
       }
-      return umbrielfx_surface_frame_pacing_output(surface);
+      return umbrielfx_surface_single_desktop_output(surface);
     }
 
-    uint64_t nextWake() {
+    bool onlyTimingLock() const {
+      if (wl_list_empty(&surface->cached)) {
+        return false;
+      }
+      wlr_surface_state* first = wl_container_of(surface->cached.next, first, cached_state_link);
+      return first->seq == queue.front().seq && first->cached_state_locks == 1;
+    }
+
+    uint64_t nextWake(uint64_t now) {
       Commit& head = queue.front();
       if (!head.predictable || head.requested || (head.wait && barrierExpiry)) {
         return deadline();
       }
       auto* output = singleOutput();
-      if (!output || !output->data) {
+      if (!output) {
         return head.timestamp;
       }
       const auto cadence = static_cast<Output*>(output->data)->fixedRefreshCadence();
       const uint64_t wake = cadence.wakeTime(head.timestamp);
-      if (wake >= head.timestamp || wake > nowNs()) {
+      if (wake >= head.timestamp || wake > now) {
         return wake;
       }
-      head.requested = true;
-      wlr_output_schedule_frame(output);
+      if (head.timestamp > now && onlyTimingLock()) {
+        head.requested = true;
+        wlr_output_schedule_frame(output);
+      }
       return head.timestamp;
     }
 
     void schedule() {
-      if (waiting()) {
-        owner.wakeAt(nextWake());
+      if (waiting() || barrierExpiry) {
+        if (wl_list_empty(&active)) {
+          wl_list_insert(&owner.m_active, &active);
+        }
+      } else if (!wl_list_empty(&active)) {
+        wl_list_remove(&active);
+        wl_list_init(&active);
       }
+      owner.m_dirty = true;
     }
 
     void unlock() {
       // Unlock drains the cached prefix synchronously. Never call it from events.commit.
       queue.front().locked = false;
+      schedule();
       wlr_surface_unlock_cached(surface, queue.front().seq);
-    }
-
-    void release(uint64_t now) {
-      if (waiting() && deadline() <= now) {
-        unlock();
-      } else {
-        schedule();
-      }
     }
 
     bool prepare(wlr_output* output, uint64_t now, uint64_t predicted) {
@@ -207,12 +283,7 @@ namespace umbriel {
         schedule();
         return false;
       }
-      // Never remove a timing lock early if an older state or a fence can postpone application.
-      if (wl_list_empty(&surface->cached)) {
-        return false;
-      }
-      wlr_surface_state* first = wl_container_of(surface->cached.next, first, cached_state_link);
-      if (first->seq != head.seq || first->cached_state_locks != 1) {
+      if (!onlyTimingLock()) {
         return false;
       }
       unlock();
@@ -297,6 +368,7 @@ namespace umbriel {
   };
 
   FramePacing::FramePacing(wl_display* display) {
+    wl_list_init(&m_active);
     m_fd = timerfd_create(CLOCK_MONOTONIC, TFD_CLOEXEC | TFD_NONBLOCK);
     if (m_fd < 0) {
       return;
@@ -305,6 +377,8 @@ namespace umbriel {
     if (!m_source) {
       return;
     }
+    // Recheck after Wayland dispatch, outside commit listeners. One batch handles all ready FIFO waits.
+    wl_event_source_check(m_source);
     static const struct wp_fifo_manager_v1_interface fifo{destroy, Surface::getFifo};
     static const struct wp_commit_timing_manager_v1_interface timing{destroy, Surface::getTimer};
     m_fifo =
@@ -315,6 +389,7 @@ namespace umbriel {
   }
 
   FramePacing::~FramePacing() {
+    m_surfaces.clear();
     if (m_fifo) {
       wl_global_destroy(m_fifo);
     }
@@ -337,14 +412,33 @@ namespace umbriel {
     return *it->second;
   }
 
+  void FramePacing::fenceReady(wlr_surface* surface, uint32_t seq) {
+    auto* listener = wl_signal_get(&surface->events.client_commit, Surface::onClientCommit);
+    if (!listener) {
+      return;
+    }
+    Surface* state = wl_container_of(listener, state, clientCommit);
+    if (state->waiting() && state->queue.front().seq == seq && state->queue.front().predictable) {
+      state->queue.front().requested = false;
+      state->owner.m_dirty = true;
+    }
+  }
+
   bool FramePacing::prepare(wlr_output* output, FixedRefreshCadence cadence) {
-    if (!cadence.interval || m_surfaces.empty()) {
+    if (!cadence.interval || wl_list_empty(&m_active)) {
       return false;
     }
     const uint64_t now = nowNs();
     const uint64_t predicted = cadence.next(now);
+    m_work.clear();
+    Surface* state;
+    wl_list_for_each(state, &m_active, active) {
+      if (state->waiting() && state->queue.front().predictable) {
+        m_work.push_back(state->surface);
+      }
+    }
     bool released = false;
-    for (auto* surface : waiters()) {
+    for (auto* surface : m_work) {
       auto it = m_surfaces.find(surface);
       if (it != m_surfaces.end() && it->second->prepare(output, now, predicted)) {
         released = true;
@@ -354,53 +448,77 @@ namespace umbriel {
   }
 
   void FramePacing::latched(wlr_output* output) {
-    for (auto& [surface, state] : m_surfaces) {
-      if (state->barrierExpiry && umbrielfx_surface_frame_pacing_output(surface) == output) {
+    Surface *state, *next;
+    wl_list_for_each_safe(state, next, &m_active, active) {
+      if (state->barrierExpiry && umbrielfx_surface_frame_pacing_output(state->surface) == output) {
         state->barrierExpiry = 0;
         state->schedule();
       }
     }
   }
 
-  void FramePacing::wakeAt(uint64_t deadline) {
-    deadline = std::max<uint64_t>(1, deadline);
-    if (m_armed && m_armed <= deadline) {
+  void FramePacing::setTimer(uint64_t target, bool watchdog) {
+    // A rolling FIFO watchdog can reuse an earlier check. Real timestamps need the exact next deadline.
+    if (m_armed == target || (watchdog && m_watchdog && m_armed && m_armed < target)) {
+      m_watchdog = watchdog;
       return;
     }
-    const uint64_t target = std::min(deadline, nowNs() + 86400 * second);
     itimerspec spec{};
     spec.it_value.tv_sec = target / second;
     spec.it_value.tv_nsec = target % second;
     if (timerfd_settime(m_fd, TFD_TIMER_ABSTIME, &spec, nullptr) == 0) {
       m_armed = target;
+      m_watchdog = watchdog;
     }
   }
 
-  std::vector<wlr_surface*> FramePacing::waiters() const {
-    std::vector<wlr_surface*> waiting;
-    for (const auto& [surface, state] : m_surfaces) {
-      if (state->waiting()) {
-        waiting.push_back(surface);
-      }
-    }
-    return waiting;
-  }
-
-  int FramePacing::dispatch(int fd, uint32_t, void* data) {
-    uint64_t expirations;
-    if (read(fd, &expirations, sizeof(expirations)) != sizeof(expirations)) {
-      return 0;
-    }
-    auto& owner = *static_cast<FramePacing*>(data);
-    owner.m_armed = 0;
+  void FramePacing::flush() {
+    m_dirty = false;
     const uint64_t now = nowNs();
-    for (auto* surface : owner.waiters()) {
-      auto it = owner.m_surfaces.find(surface);
-      if (it != owner.m_surfaces.end()) {
-        it->second->release(now);
+    uint64_t earliest = UINT64_MAX;
+    bool watchdog = true;
+    m_work.clear();
+    Surface *state, *next;
+    wl_list_for_each_safe(state, next, &m_active, active) {
+      if (state->barrierExpiry && state->barrierExpiry <= now) {
+        state->barrierExpiry = 0;
+        state->schedule();
+      }
+      if (!state->waiting() && !state->barrierExpiry) {
+        continue;
+      }
+      const uint64_t wake = state->waiting() ? state->nextWake(now) : state->barrierExpiry;
+      if (wake <= now) {
+        m_work.push_back(state->surface);
+      } else if (wake < earliest) {
+        earliest = wake;
+        watchdog = wake == state->barrierExpiry;
       }
     }
-    return 0;
+    for (auto* surface : m_work) {
+      auto it = m_surfaces.find(surface);
+      if (it != m_surfaces.end() && it->second->waiting() && it->second->deadline() <= now) {
+        it->second->unlock();
+      }
+    }
+    if (!m_dirty) {
+      setTimer(wl_list_empty(&m_active) ? 0 : std::min(earliest, now + 86400 * second), watchdog);
+    }
+  }
+
+  int FramePacing::dispatch(int fd, uint32_t mask, void* data) {
+    auto& owner = *static_cast<FramePacing*>(data);
+    if (mask & WL_EVENT_READABLE) {
+      uint64_t expirations;
+      if (read(fd, &expirations, sizeof(expirations)) == sizeof(expirations)) {
+        owner.m_armed = 0;
+        owner.m_dirty = true;
+      }
+    }
+    if (owner.m_dirty) {
+      owner.flush();
+    }
+    return owner.m_dirty ? 1 : 0;
   }
 
 } // namespace umbriel
