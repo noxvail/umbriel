@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 struct wl_display;
 struct wl_event_source;
@@ -12,15 +13,19 @@ struct wlr_surface;
 
 namespace umbriel {
 
+  struct FixedRefreshCadence;
+
   class FramePacing {
   public:
     explicit FramePacing(wl_display* display);
     ~FramePacing();
+    bool prepare(wlr_output* output, FixedRefreshCadence cadence);
     void latched(wlr_output* output);
 
   private:
     struct Surface;
     Surface& track(wlr_surface* surface);
+    std::vector<wlr_surface*> waiters() const;
     void wakeAt(uint64_t deadline);
     static int dispatch(int fd, uint32_t mask, void* data);
 

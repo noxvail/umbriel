@@ -839,6 +839,23 @@ namespace umbriel {
     return (*m_lastPresentationFlags & WLR_OUTPUT_PRESENT_VSYNC) != 0;
   }
 
+  FixedRefreshCadence Output::fixedRefreshCadence() const {
+    if (!m_desktopEnabled
+        || m_dpmsOff
+        || !m_output->enabled
+        || m_output->frame_pending
+        || m_trackedPresentationCommitSeq != m_output->commit_seq
+        || m_trackingPresentation
+        || m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED
+        || m_vrrPending
+        || m_lastCommitTearing
+        || m_hasDeferredMode
+        || m_failedFrameCommits) {
+      return {};
+    }
+    return m_fixedCadence;
+  }
+
   void Output::resetTearingState() {
     m_tearingFallbackReason.clear();
     m_tearingRecovery.reset();
@@ -2425,6 +2442,14 @@ namespace umbriel {
       return;
     }
 
+    // HDR transitions and page-flip-deferred applies both run at the frame boundary
+    // after the previous flip has completed.
+    const std::optional<bool> deferredApply = m_pageFlipRetry.take();
+    const bool frameApplyPending =
+        m_hdrTransition.pending(m_output->enabled, hdrRequested()) || deferredApply.has_value();
+    const bool predicted =
+        !frameApplyPending && !requestTearing && m_server->framePacing()->prepare(m_output, fixedRefreshCadence());
+
     // Render + commit only if the scene actually changed or a gamma upload or VRR change is pending. All exit paths
     // below MUST reach the unconditional wlr_scene_output_send_frame_done call at the bottom: mailbox/FIFO clients
     // (games via DXVK, video players) block on wl_surface.frame before submitting their next buffer. If we skip
@@ -2444,11 +2469,6 @@ namespace umbriel {
         cursor->refreshPointerContents(this);
       }
     }
-    // HDR transitions and page-flip-deferred applies both run at the frame boundary
-    // after the previous flip has completed.
-    const std::optional<bool> deferredApply = m_pageFlipRetry.take();
-    const bool frameApplyPending =
-        m_hdrTransition.pending(m_output->enabled, hdrRequested()) || deferredApply.has_value();
     if (frameApplyPending) {
       const bool stageGeometry = deferredApply.value_or(false);
       m_inFrame = true;
@@ -2525,7 +2545,8 @@ namespace umbriel {
 
         const bool hasBuffer = (state.committed & WLR_OUTPUT_STATE_BUFFER) != 0;
         std::optional<bool> vrrChange;
-        if (m_vrrPending && hasBuffer) {
+        // Applying a timed surface can itself request VRR. Keep this flip on the predicted cadence.
+        if (m_vrrPending && hasBuffer && !predicted) {
           m_vrrPending = false;
           const bool enabled = configuredVrrEnabled();
           if (m_vrrTransition.shouldTry(enabled, m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED)) {
@@ -2615,6 +2636,10 @@ namespace umbriel {
     if (m_hasDeferredMode) {
       m_hasDeferredMode = false;
       applyMode(m_deferredWidth, m_deferredHeight, m_deferredRefresh);
+    }
+
+    if (predicted && (m_vrrPending || m_hdrTransition.pending(m_output->enabled, hdrRequested()))) {
+      scheduleFullFrame();
     }
 
     if (commitFailed && m_output->idle_frame != nullptr) {
@@ -2731,6 +2756,12 @@ namespace umbriel {
       return;
     }
     m_trackingPresentation = false;
+    constexpr uint32_t required =
+        WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_CLOCK | WLR_OUTPUT_PRESENT_HW_COMPLETION;
+    m_fixedCadence = FixedRefreshCadence::fromFeedback(
+        m_lastPresentNs, m_refreshNs, event->presented, (event->flags & required) == required,
+        m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED
+    );
     m_lastPresentationPresented = event->presented;
     if (event->presented) {
       m_lastPresentationFlags = event->flags;

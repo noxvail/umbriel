@@ -9,6 +9,39 @@ extern "C" {
 
 namespace umbriel {
 
+  struct FixedRefreshCadence {
+    uint64_t presented = 0;
+    uint64_t interval = 0;
+
+    static FixedRefreshCadence
+    fromFeedback(uint64_t timestamp, uint64_t period, bool presented, bool hardwareVsync, bool adaptiveSync) {
+      if (!presented || !hardwareVsync || adaptiveSync || !timestamp || !period) {
+        return {};
+      }
+      return {timestamp, period};
+    }
+
+    uint64_t next(uint64_t now) const {
+      if (!presented || now < presented || now - presented >= interval || interval > UINT64_MAX - presented) {
+        return 0;
+      }
+      return presented + interval;
+    }
+
+    uint64_t wakeTime(uint64_t target) const {
+      if (!presented || !interval || target <= presented) {
+        return target;
+      }
+      // After idle, request a fresh flip before the desired refresh. Never extrapolate the release time.
+      const uint64_t periods = (target - presented - 1) / interval;
+      return periods ? presented + periods * interval - interval / 2 : presented;
+    }
+  };
+
+  inline bool canPresentAt(uint64_t now, uint64_t predicted, uint64_t target, uint64_t barrier) {
+    return barrier <= now && target > now && target <= predicted;
+  }
+
   enum class OutputFrameFollowup {
     None,
     Schedule,

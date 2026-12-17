@@ -6,6 +6,46 @@ using umbriel::OutputFrameFollowup;
 using umbriel::outputFrameFollowup;
 using umbriel::TearingCommitRecovery;
 
+UMBRIEL_TEST(requireFixedHardwareVsync) {
+  using umbriel::FixedRefreshCadence;
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, true, false).next(102), 110U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, true, true).next(102), 0U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, false, true, false).next(102), 0U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, false, false).next(102), 0U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 0, true, true, false).next(102), 0U);
+}
+
+UMBRIEL_TEST(predictOnlyWithFreshPresentationFeedback) {
+  using umbriel::FixedRefreshCadence;
+  const FixedRefreshCadence sample{100, 10};
+  CHECK_EQ(sample.next(99), 0U);
+  CHECK_EQ(sample.next(100), 110U);
+  CHECK_EQ(sample.next(109), 110U);
+  CHECK_EQ(sample.next(110), 0U);
+  CHECK_EQ(sample.next(205), 0U);
+  CHECK_EQ(FixedRefreshCadence{}.next(100), 0U);
+  const FixedRefreshCadence overflow{UINT64_MAX - 1, 10};
+  CHECK_EQ(overflow.next(UINT64_MAX), 0U);
+}
+
+UMBRIEL_TEST(wakeBeforeThePreviousFlipAfterIdle) {
+  const umbriel::FixedRefreshCadence sample{100, 10};
+  CHECK_EQ(sample.wakeTime(99), 99U);
+  CHECK_EQ(sample.wakeTime(110), 100U);
+  CHECK_EQ(sample.wakeTime(111), 105U);
+  CHECK_EQ(sample.wakeTime(200), 185U);
+  CHECK_EQ(umbriel::FixedRefreshCadence{}.wakeTime(200), 200U);
+}
+
+UMBRIEL_TEST(timestampCanUseNextRefreshButFifoMustUseRealTime) {
+  using umbriel::canPresentAt;
+  CHECK(canPresentAt(101, 110, 109, 0));
+  CHECK(canPresentAt(101, 110, 110, 101));
+  CHECK(!canPresentAt(101, 110, 111, 0));
+  CHECK(!canPresentAt(101, 110, 110, 102));
+  CHECK(!canPresentAt(101, 0, 110, 0));
+}
+
 UMBRIEL_TEST(nestedBackendCanScheduleFrames) {
   CHECK_EQ(outputFrameFollowup(false, nullptr, false, true), OutputFrameFollowup::Schedule);
 }

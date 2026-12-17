@@ -172,6 +172,7 @@ namespace umbriel {
     // Whether a workspace step wraps around the ends of this output's inventory.
     bool configuredCyclicWorkspaces() const;
     bool tearingRequested() const;
+    FixedRefreshCadence fixedRefreshCadence() const;
     bool lastCommitTearing() const { return m_lastCommitTearing; }
     const std::optional<uint32_t>& lastPresentationFlags() const { return m_lastPresentationFlags; }
     const std::optional<bool>& lastPresentationPresented() const { return m_lastPresentationPresented; }
@@ -358,6 +359,7 @@ namespace umbriel {
     // unknown, including under adaptive sync, whose refresh varies.
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
+    FixedRefreshCadence m_fixedCadence;
     bool m_appliedConfiguredScale = false;
     wl_event_source* m_frameRetryTimer = nullptr;
     unsigned m_failedFrameCommits = 0; // frame commits failed in a row; paces armFrameRetry()
