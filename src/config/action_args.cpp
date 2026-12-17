@@ -183,6 +183,6 @@ namespace umbriel {
 
   bool validActionOpacityDelta(double delta) { return std::isfinite(delta) && delta != 0.0 && std::fabs(delta) <= 1.0; }
 
-  bool validSdrWhiteNits(double nits) { return std::isfinite(nits) && nits >= 80.0 && nits <= 1000.0; }
+  bool validSdrWhiteNits(double nits) { return std::isfinite(nits) && nits >= 40.0 && nits <= 1000.0; }
 
 } // namespace umbriel
