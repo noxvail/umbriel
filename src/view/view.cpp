@@ -1331,7 +1331,20 @@ namespace umbriel {
     return m_server->outputFromWlr(m_server->preferredOutput());
   }
 
+  void View::syncCaptureWhite() {
+    if (m_captureSources.empty()) {
+      return;
+    }
+    Output* output = currentOutput();
+    const float white = output != nullptr && output->hdrActive() ? output->sdrWhite() : 0.0F;
+    wlr_scene_output* capture;
+    wl_list_for_each(capture, &m_captureScene->outputs, link) {
+      wlr_scene_output_set_sdr_white_level(capture, white);
+    }
+  }
+
   void View::notifyOutputScale() {
+    syncCaptureWhite();
     Output* output = currentOutput();
     if (output == nullptr || rootSurface() == nullptr) {
       return;

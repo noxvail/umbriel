@@ -2374,11 +2374,16 @@ void scene_entry_render(struct render_list_entry* entry, const struct render_dat
     wlr_color_transfer_function_get_default_luminance(WLR_COLOR_TRANSFER_FUNCTION_SRGB, &srgb_lum);
     // Custom descriptions anchor their black at blend zero and reference white
     // at blend one. Keep the established default conversion for named content.
+    const bool capture_white = data->output->window_capture && data->output->sdr_white_level > 0.0f;
+    const bool hdr_source = source_tf == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ || src_lum.max > src_lum.reference;
+    const float reference = capture_white && hdr_source && !scene_buffer->absolute_luminance
+        ? data->output->sdr_white_level
+        : src_lum.reference - src_lum.min;
     float luminance_multiplier = scene_buffer->luminances.reference > 0.0f
-        ? (src_lum.max - src_lum.min) / (src_lum.reference - src_lum.min)
+        ? (src_lum.max - src_lum.min) / reference
         : get_luminance_multiplier(&src_lum, &srgb_lum);
     luminance_multiplier *= scene_buffer->luminance_multiplier;
-    if (scene_buffer->absolute_luminance && data->hdr && data->output->sdr_white_level > 0.0f) {
+    if (scene_buffer->absolute_luminance && (capture_white || (data->hdr && data->output->sdr_white_level > 0.0f))) {
       struct wlr_color_luminances pq_lum;
       wlr_color_transfer_function_get_default_luminance(WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ, &pq_lum);
       luminance_multiplier *= pq_lum.reference / data->output->sdr_white_level;

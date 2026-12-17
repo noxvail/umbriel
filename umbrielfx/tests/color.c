@@ -1558,6 +1558,20 @@ static bool test_scene_hdr_sdr_fallback(struct fixture* fixture) {
        )
       && ok;
 
+  output->window_capture = true;
+  const struct wlr_color_luminances pq = {.min = 0.0f, .max = 10000.0f, .reference = 203.0f};
+  wlr_scene_buffer_set_luminances(content, &pq, false);
+  wlr_scene_output_set_sdr_white_level(output, 320.0f);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 244) <= 2, "window capture uses monitor white over PQ metadata") && ok;
+  wlr_scene_buffer_set_luminances(content, NULL, false);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(abs((int)shown[0][0] - 244) <= 2, "window capture uses monitor white without PQ metadata") && ok;
+  wlr_scene_output_set_sdr_white_level(output, 0.0f);
+  ok = render_metadata_scene(fixture, output, false, shown) && ok;
+  ok = check(codes_close(shown[0], fallback[0], 1), "SDR restores window capture defaults") && ok;
+  output->window_capture = false;
+
   wlr_scene_buffer_set_buffer(content, sources[3]);
   wlr_scene_buffer_set_transfer_function(content, WLR_COLOR_TRANSFER_FUNCTION_EXT_LINEAR);
   wlr_scene_buffer_set_luminance_multiplier(content, 80.0f / 203.0f);

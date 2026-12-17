@@ -1050,6 +1050,7 @@ namespace umbriel {
     }
 
     scaleClient.sourceRequested = true;
+    view->syncCaptureWhite();
     view->syncCaptureClip();
 
     if (Output* output = view->currentOutput()) {

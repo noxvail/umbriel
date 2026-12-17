@@ -954,6 +954,9 @@ namespace umbriel {
   }
 
   void Server::updateColorPreferences() {
+    for (const auto& view : views()) {
+      view->syncCaptureWhite();
+    }
     if (m_colorManager != nullptr) {
       m_colorManager->updatePreferredDescriptions();
     }

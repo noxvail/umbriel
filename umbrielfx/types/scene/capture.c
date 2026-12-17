@@ -418,6 +418,7 @@ struct wlr_ext_image_capture_source_v1* wlr_ext_image_capture_source_v1_create_w
     return NULL;
   }
 
+  source->scene_output->window_capture = true;
   source->node_destroy.notify = source_handle_node_destroy;
   wl_signal_add(&node->events.destroy, &source->node_destroy);
 

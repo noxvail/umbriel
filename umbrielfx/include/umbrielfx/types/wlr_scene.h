@@ -424,6 +424,7 @@ struct wlr_scene_output {
     // wlr_scene_output_layout_add_output) read this struct at wlroots
     // offsets.
     float sdr_white_level;
+    bool window_capture;
     bool color_transform_dirty;
     bool direct_scanout_enabled;
     // The outcome of the latest frame's scanout attempt, and the buffer it scanned out. The buffer is valid only until
