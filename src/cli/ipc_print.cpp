@@ -268,6 +268,65 @@ namespace umbriel {
       );
     }
 
+    void printDiagnostics(const nlohmann::json& report) {
+      if (!report.contains("window")) {
+        std::println("Diagnostics idle");
+        return;
+      }
+      const auto& window = report.at("window");
+      const auto& output = report.at("output");
+      std::println(
+          "Diagnostics {}  {} ms  {} {}  on {}",
+          report.at("active").get<bool>() ? "running" : report.at("stop_reason").get<std::string>(),
+          report.at("elapsed_ms").get<uint64_t>(), window.at("app_id").dump(-1, ' ', true),
+          window.at("id").get<std::string>(), output.at("name").dump(-1, ' ', true)
+      );
+      const auto printTiming = [](std::string_view name, const nlohmann::json& timing) {
+        std::print("{}  {} events", name, timing.at("events").get<uint64_t>());
+        const auto& ms = timing.at("interval_ms");
+        if (ms.is_null()) {
+          std::println("  insufficient samples");
+          return;
+        }
+        std::println(
+            "  {:.2f} Hz  {} intervals in ms  p50 {:.2f}  p95 {:.2f}  p99 {:.2f}  max {:.2f}",
+            timing.at("hz").get<double>(), timing.at("samples").get<size_t>(), ms.at("p50").get<double>(),
+            ms.at("p95").get<double>(), ms.at("p99").get<double>(), ms.at("max").get<double>()
+        );
+      };
+      printTiming("Window buffers", window.at("buffers"));
+      for (const auto& child : window.at("subsurfaces")) {
+        printTiming(
+            std::format(
+                "Subsurface {} ({}x{})", child.at("surface_id").get<uint32_t>(), child.at("width").get<int>(),
+                child.at("height").get<int>()
+            ),
+            child.at("buffers")
+        );
+      }
+      printTiming("Output presentations", output.at("presentations"));
+      std::println(
+          "Output  {:.3f} Hz  HDR {}  VRR {}  discarded {}  invalid timestamps {}",
+          output.at("refresh_mhz").get<double>() / 1000, output.at("hdr_active").get<bool>(),
+          output.at("vrr_active").get<bool>(), output.at("discarded").get<uint64_t>(),
+          output.at("invalid_timestamps").get<uint64_t>()
+      );
+      std::println(
+          "Direct scanout  {} of {} output commits  {}", output.at("scanout_commits").get<uint64_t>(),
+          output.at("commits").get<uint64_t>(),
+          output.at("scanout_active").get<bool>() ? "active" : output.at("scanout_reason").get<std::string>()
+      );
+      std::println(
+          "Cursor  {}  hardware {}  software {} presentations", output.at("cursor").get<std::string>(),
+          output.at("hardware_cursor_presents").get<uint64_t>(), output.at("software_cursor_presents").get<uint64_t>()
+      );
+      std::println(
+          "Presentations  HDR {}  VRR {}  window capture {}  output capture {}",
+          output.at("hdr_presents").get<uint64_t>(), output.at("vrr_presents").get<uint64_t>(),
+          window.at("captured_presents").get<uint64_t>(), output.at("captured_presents").get<uint64_t>()
+      );
+    }
+
     void printColor(const nlohmann::json& ok) {
       const auto& renderer = ok.at("renderer");
       std::println(
@@ -433,6 +492,7 @@ namespace umbriel {
         {IpcCommand::Layers, &printLayers},
         {IpcCommand::Outputs, &printOutputs},
         {IpcCommand::Color, &printColor},
+        {IpcCommand::Diag, &printDiagnostics},
         {IpcCommand::Tearing, &printTearing},
         {IpcCommand::KeyboardLayouts, &printKeyboardLayouts},
     };

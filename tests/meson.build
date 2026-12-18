@@ -17,6 +17,7 @@ unit_tests = [
   ['xwayland-wm-icon', ['unit/xwayland_wm_icon.cpp'], []],
   ['workspace-displacement', ['unit/workspace_displacement.cpp'], [umbriel_core_dep, wayland_server_dep]],
   ['presentation', ['unit/presentation.cpp'], [umbriel_core_dep]],
+  ['frame-intervals', ['unit/frame_intervals.cpp'], []],
   ['animation', ['unit/animation.cpp'], [umbriel_core_dep]],
   ['application-scope', ['unit/application_scope.cpp'], [umbriel_core_dep], [], ['-Wl,--wrap=umbrielCloseRange']],
   ['session-ready', ['unit/session_ready.cpp'], [umbriel_core_dep]],

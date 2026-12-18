@@ -187,6 +187,10 @@ namespace umbriel {
         {IpcCommand::Layers, &listing<IpcEvent::Layers>},
         {IpcCommand::Outputs, &listing<IpcEvent::Outputs>},
         {IpcCommand::Color, &color},
+        {IpcCommand::Diag,
+         [](Server& server, const IpcRequest& request) {
+           return server.ipc()->diagnostics().command(server.targets(), server.captureSessions(), request.args);
+         }},
         {IpcCommand::Tearing, &tearing},
         {IpcCommand::KeyboardLayouts, &keyboardLayouts},
         {IpcCommand::Action, &action},

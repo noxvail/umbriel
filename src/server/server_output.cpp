@@ -145,6 +145,7 @@ namespace umbriel {
             [this](Output& output) {
               m_screenshotSelection->cancel();
               if (m_ipc != nullptr) {
+                m_ipc->diagnostics().forget(output);
                 m_ipc->liveInputs().forget(output);
               }
               m_overview->onOutputRemoved(&output);

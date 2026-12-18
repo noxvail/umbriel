@@ -37,6 +37,7 @@ namespace umbriel {
     Layers,
     Outputs,
     Color,
+    Diag,
     Tearing,
     KeyboardLayouts,
     Action,
@@ -156,6 +157,9 @@ namespace umbriel {
   // `input-capture-revoke`'s argument that revokes every grant.
   inline constexpr std::string_view kRevokeAllWord = "all";
 
+  inline constexpr std::array kIpcDiagChoices{
+      std::string_view{"start"}, std::string_view{"status"}, std::string_view{"stop"}
+  };
   inline constexpr std::array kIpcRevokeChoices{kRevokeAllWord};
   inline constexpr std::array kIpcUnsetChoices{kUnsetAllWord};
 #ifdef UMBRIEL_HARNESS
@@ -289,6 +293,13 @@ namespace umbriel {
        .name = "color",
        .description = "show color-management state",
        .group = IpcCommandGroup::Inspect},
+      {.command = IpcCommand::Diag,
+       .name = "diag",
+       .argSpec = "start [window-id [surface-id]] | status | stop",
+       .description = "measure window buffer submissions and output presentations",
+       .group = IpcCommandGroup::Inspect,
+       .arguments = IpcArguments::Words,
+       .completion = {IpcArgCompletion::Kind::Choice, kIpcDiagChoices, "diagnostics command"}},
       {.command = IpcCommand::Tearing,
        .name = "tearing",
        .description = "show tearing-control state",

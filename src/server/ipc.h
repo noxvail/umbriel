@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/state_events.h"
+#include "server/ipc/diagnostics.h"
 #include "server/ipc/frame_waits.h"
 #include "server/ipc/live_effect_inputs.h"
 #include "server/ipc/subscriptions.h"
@@ -26,6 +27,7 @@ namespace umbriel {
     Ipc(const Ipc&) = delete;
     Ipc& operator=(const Ipc&) = delete;
 
+    Diagnostics& diagnostics() { return m_diagnostics; }
     IpcSubscriptions& events() { return m_events; }
     // Tells subscribers and frame waits about state an owner reported.
     void stateChanged(StateEvent what);
@@ -49,6 +51,7 @@ namespace umbriel {
     void closed(const IpcConnection& connection);
 
     Server& m_server;
+    Diagnostics m_diagnostics;
     IpcSubscriptions m_events;
     IpcFrameWaits m_frameWaits;
     LiveEffectInputs m_liveInputs;

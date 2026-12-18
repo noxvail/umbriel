@@ -1364,6 +1364,7 @@ core_sources = files(
   'src/server/ipc/config_commands.cpp',
   'src/server/ipc/connection.cpp',
   'src/server/ipc/desktop_snapshots.cpp',
+  'src/server/ipc/diagnostics.cpp',
   'src/server/ipc/display_report.cpp',
   'src/server/ipc/frame_waits.cpp',
   'src/server/ipc/handlers.cpp',
