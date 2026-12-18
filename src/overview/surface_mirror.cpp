@@ -90,6 +90,29 @@ namespace umbriel {
     }
   }
 
+  wlr_output* SurfaceMirror::pacingOutput(wlr_surface* surface) {
+    wlr_output* fastest = nullptr;
+    wl_listener* listener;
+    wl_list_for_each(listener, &surface->events.commit.listener_list, link) {
+      if (listener->notify != onCommit) {
+        continue;
+      }
+      SurfaceMirror* mirror = nullptr;
+      mirror = wl_container_of(listener, mirror, m_commit);
+      for (const auto& copy : mirror->m_copies) {
+        auto* primary = copy->buffer->primary_output;
+        if (primary == nullptr) {
+          continue;
+        }
+        auto* output = primary->output;
+        if (output->enabled && output->data && (!fastest || output->refresh > fastest->refresh)) {
+          fastest = output;
+        }
+      }
+    }
+    return fastest;
+  }
+
   void SurfaceMirror::onCommit(wl_listener* listener, void* /*data*/) {
     SurfaceMirror* mirror = nullptr;
     mirror = wl_container_of(listener, mirror, m_commit);

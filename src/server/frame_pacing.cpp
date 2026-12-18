@@ -3,6 +3,7 @@
 #include "commit-timing-v1-server-protocol.h"
 #include "fifo-v1-server-protocol.h"
 #include "output/output.h"
+#include "overview/surface_mirror.h"
 #include "wlr.h"
 
 #include <algorithm>
@@ -211,6 +212,11 @@ namespace umbriel {
       }
     }
 
+    wlr_output* pacingOutput() const {
+      auto* output = umbrielfx_surface_frame_pacing_output(surface);
+      return output ? output : SurfaceMirror::pacingOutput(surface);
+    }
+
     void applied() {
       if (queue.empty()) {
         return;
@@ -223,7 +229,7 @@ namespace umbriel {
         return;
       }
       if (queue.front().set) {
-        auto* output = umbrielfx_surface_frame_pacing_output(surface);
+        auto* output = pacingOutput();
         const uint64_t interval = output && output->refresh > 0 ? 1000 * second / output->refresh : second / 60;
         barrierExpiry = nowNs() + std::max(second / 20, 3 * interval);
       }
@@ -476,7 +482,7 @@ namespace umbriel {
   void FramePacing::latched(wlr_output* output) {
     Surface *state, *next;
     wl_list_for_each_safe(state, next, &m_active, active) {
-      if (state->barrierExpiry && umbrielfx_surface_frame_pacing_output(state->surface) == output) {
+      if (state->barrierExpiry && state->pacingOutput() == output) {
         state->barrierExpiry = 0;
         state->schedule();
       }
