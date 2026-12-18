@@ -329,6 +329,18 @@ Declare matching uniforms in the screen shader. The compositor supplies only uni
 
 `umbriel outputs`, `umbriel color`, `umbriel tearing`, `umbriel layers`, and `umbriel keyboard-layouts` print human-readable state. Each accepts `--json`.
 
+### Window buffers
+
+Run `umbriel color` during playback to see whether the player sends video on a separate subsurface. In `umbriel color --json`, each window in `surfaces` has a `buffers` array. Each entry reports the Wayland `surface_id`, `role` (`root` or `subsurface`), pixel dimensions, `transfer_function`, and `primaries` for that surface.
+
+`format` is the client buffer's DRM FourCC. For DMA-BUF, `modifier` is a 64-bit hexadecimal string or `implicit`. A linear modifier is `0x0000000000000000`. Shared memory (`type` of `shm`) has no modifier. If the client buffer is unavailable, `format` reads `unknown`.
+
+For `NV12` and `P010`, the renderer defaults to a BT.601 matrix, limited range, and centered chroma. Check `matrix_explicit`, `range_explicit`, and `chroma_location_explicit` to see which values the client supplied. On other formats, unset fields read `none`.
+
+```sh
+umbriel color --json | jq '.surfaces[] | {app_id, buffers}'
+```
+
 ## Config commands
 
 `umbriel config validate` checks a configuration and `umbriel config schema` lists the keys it accepts, both without a running compositor.
