@@ -34,7 +34,7 @@ namespace umbriel {
       }
       // After idle, request a fresh flip before the desired refresh. Never extrapolate the release time.
       const uint64_t periods = (target - presented - 1) / interval;
-      return periods ? presented + periods * interval - interval / 2 : presented;
+      return periods ? presented + (periods - 1) * interval + interval / 4 : presented;
     }
 
     uint64_t probeWakeTime(uint64_t target, uint64_t now, uint64_t previous) const {

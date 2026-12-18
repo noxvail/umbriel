@@ -32,25 +32,26 @@ UMBRIEL_TEST(wakeBeforeThePreviousFlipAfterIdle) {
   const umbriel::FixedRefreshCadence sample{100, 10};
   CHECK_EQ(sample.wakeTime(99), 99U);
   CHECK_EQ(sample.wakeTime(110), 100U);
-  CHECK_EQ(sample.wakeTime(111), 105U);
-  CHECK_EQ(sample.wakeTime(200), 185U);
+  CHECK_EQ(sample.wakeTime(111), 102U);
+  CHECK_EQ(sample.wakeTime(200), 182U);
   CHECK_EQ(umbriel::FixedRefreshCadence{}.wakeTime(200), 200U);
 }
 
 UMBRIEL_TEST(keepFutureProbeAcrossJitterAndPhaseRollover) {
   const umbriel::FixedRefreshCadence sample{1000, 320};
-  CHECK_EQ(sample.wakeTime(2100), 1800U);
-  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1810), 1810U);
-  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1811), 1800U);
+  CHECK_EQ(sample.wakeTime(2100), 1720U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1730), 1730U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1731), 1720U);
   CHECK_EQ(sample.probeWakeTime(2100, 1350, 1480), 1480U);
-  CHECK_EQ(sample.probeWakeTime(2100, 1480, 1480), 1800U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1400), 1400U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1480, 1480), 1720U);
 }
 
 UMBRIEL_TEST(useExactWakeForInitialDueAndInvalidProbes) {
   const umbriel::FixedRefreshCadence sample{1000, 320};
-  CHECK_EQ(sample.probeWakeTime(2100, 1350, 2100), 1800U);
-  CHECK_EQ(sample.probeWakeTime(2100, 1800, 1801), 1800U);
-  CHECK_EQ(umbriel::FixedRefreshCadence{}.probeWakeTime(2100, 1350, 1800), 2100U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 2100), 1720U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1720, 1721), 1720U);
+  CHECK_EQ(umbriel::FixedRefreshCadence{}.probeWakeTime(2100, 1350, 1720), 2100U);
 }
 
 UMBRIEL_TEST(onlyReuseLiveWatchdogsWithHalfTheTimeRemaining) {
