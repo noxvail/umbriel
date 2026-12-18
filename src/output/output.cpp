@@ -1485,6 +1485,7 @@ namespace umbriel {
     }
     // Apply with the next frame commit: a separate commit supersedes the pending page flip, and wlroots then never
     // resolves that frame's presentation feedback, stalling clients that pace on it.
+    flushCursorMove();
     m_vrrPending = true;
     wlr_output_schedule_frame(m_output);
   }
@@ -1642,6 +1643,7 @@ namespace umbriel {
       return true;
     }
 
+    flushCursorMove();
     const bool previous = m_dpmsOff;
     m_dpmsOff = dpmsOff;
     if (!applyConfiguredState()) {
@@ -1739,7 +1741,56 @@ namespace umbriel {
     return m_server->hasCopyCaptureFor(m_output);
   }
 
+  bool Output::beginCursorMove() {
+    if (!m_output->enabled
+        || m_vrrPending
+        || m_dpmsOff
+        || externalRenderLocks() > 0
+        || m_server->outputCaptured(m_output)) {
+      return false;
+    }
+    if (m_cursorMoveTimer == nullptr) {
+      m_cursorMoveTimer =
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onCursorMoveTimer, this);
+      if (m_cursorMoveTimer == nullptr) {
+        return false;
+      }
+    }
+    return wlr_scene_output_begin_cursor_move(m_sceneOutput);
+  }
+
+  void Output::endCursorMove() {
+    if (!wlr_scene_output_end_cursor_move(m_sceneOutput) || m_cursorMoveArmed) {
+      return;
+    }
+    constexpr int maxCursorWaitMs = 42;
+    m_cursorMoveArmed = wl_event_source_timer_update(m_cursorMoveTimer, maxCursorWaitMs) == 0;
+    if (!m_cursorMoveArmed) {
+      flushCursorMove();
+    }
+  }
+
+  void Output::cancelCursorMoveTimer() {
+    if (m_cursorMoveArmed) {
+      wl_event_source_timer_update(m_cursorMoveTimer, 0);
+      m_cursorMoveArmed = false;
+    }
+  }
+
+  void Output::flushCursorMove() {
+    cancelCursorMoveTimer();
+    wlr_scene_output_flush_cursor_move(m_sceneOutput);
+  }
+
+  int Output::onCursorMoveTimer(void* data) {
+    auto* output = static_cast<Output*>(data);
+    output->m_cursorMoveArmed = false;
+    output->flushCursorMove();
+    return 0;
+  }
+
   void Output::applyCursorConfig() {
+    flushCursorMove();
     const bool lockSoftwareCursor = !config().input.cursor.hardwareCursor;
     if (lockSoftwareCursor == m_softwareCursorLocked) {
       return;
@@ -1772,6 +1823,9 @@ namespace umbriel {
   }
 
   Output::~Output() {
+    if (m_cursorMoveTimer != nullptr) {
+      wl_event_source_remove(m_cursorMoveTimer);
+    }
     resetTimingProbe();
     m_server->unregisterAnimatable(m_zoom.get());
     if (m_backgroundPopupUpdate.link.next != nullptr) {
@@ -2093,6 +2147,7 @@ namespace umbriel {
     if (!event->state->tearing_page_flip) {
       self->m_output.m_server->framePacing()->latched(event->output);
     }
+    self->m_output.cancelCursorMoveTimer();
     self->m_output.recordDirectScanout(self->m_state, event->output->commit_seq);
     // A synchronous backend attempt can account for this built buffer only once.
     wl_list_remove(&self->m_commit.link);

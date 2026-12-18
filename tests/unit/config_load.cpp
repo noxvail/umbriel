@@ -3602,6 +3602,7 @@ UMBRIEL_TEST(touchpadTapDefaultsToEnabled) {
 UMBRIEL_TEST(cursorFollowsFocusDefaultsToDisabled) {
   const umbriel::Config defaults;
   CHECK(!defaults.input.cursor.followsFocus);
+  CHECK(!defaults.input.cursor.vrrCursorPacing);
 }
 
 UMBRIEL_TEST(hardwareCursorCanBeDisabled) {
@@ -3609,6 +3610,7 @@ UMBRIEL_TEST(hardwareCursorCanBeDisabled) {
   file.write(R"(
 [input.cursor]
 hardware_cursor = false
+vrr_cursor_pacing = true
 follows_focus = true
 hide_when_typing = true
 )");
@@ -3619,6 +3621,7 @@ hide_when_typing = true
 
   CHECK(result.success);
   CHECK(!store.config().input.cursor.hardwareCursor);
+  CHECK(store.config().input.cursor.vrrCursorPacing);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));

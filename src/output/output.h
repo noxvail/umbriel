@@ -204,6 +204,9 @@ namespace umbriel {
     void resetTearingState();
     void applyDirectScanoutConfig();
     void applyCursorConfig();
+    bool beginCursorMove();
+    void endCursorMove();
+    void flushCursorMove();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
     // and the box it entered, so the transition reaches a delivered frame.
@@ -251,6 +254,8 @@ namespace umbriel {
     static void onBackgroundUpdate(wl_listener* listener, void* data);
     static void onBackgroundPopupUpdate(wl_listener* listener, void* data);
     static void onDestroy(wl_listener* listener, void* data);
+    static int onCursorMoveTimer(void* data);
+    void cancelCursorMoveTimer();
     static int onFrameRetryTimer(void* data);
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
@@ -373,6 +378,8 @@ namespace umbriel {
     static int onTimingSample(int fd, uint32_t mask, void* data);
     bool acceptTimingSample(uint64_t timestamp);
     bool m_appliedConfiguredScale = false;
+    wl_event_source* m_cursorMoveTimer = nullptr;
+    bool m_cursorMoveArmed = false;
     wl_event_source* m_frameRetryTimer = nullptr;
     unsigned m_failedFrameCommits = 0; // frame commits failed in a row; paces armFrameRetry()
     wl_event_source* m_effectFrameTimer = nullptr;

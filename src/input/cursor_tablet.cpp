@@ -189,7 +189,7 @@ namespace umbriel {
     const double oldY = m_cursor->y;
     m_server->tabletDevices().remap();
     if (event->tool->type == WLR_TABLET_TOOL_TYPE_MOUSE || event->tool->type == WLR_TABLET_TOOL_TYPE_LENS) {
-      wlr_cursor_move(m_cursor, &event->tablet->base, event->dx, event->dy);
+      moveDevice(&event->tablet->base, event->dx, event->dy);
     } else {
       if ((event->updated_axes & WLR_TABLET_TOOL_AXIS_X) != 0) {
         state->x = event->x;
@@ -197,7 +197,7 @@ namespace umbriel {
       if ((event->updated_axes & WLR_TABLET_TOOL_AXIS_Y) != 0) {
         state->y = event->y;
       }
-      wlr_cursor_warp_absolute(m_cursor, &event->tablet->base, state->x, state->y);
+      moveDevice(&event->tablet->base, state->x, state->y, true);
     }
     processTabletMotion(event->time_msec, oldX, oldY, state, event->tablet);
     if (state->emulating) {

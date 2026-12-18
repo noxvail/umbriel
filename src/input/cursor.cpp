@@ -972,6 +972,48 @@ namespace umbriel {
     self->handleFrame();
   }
 
+  Output* Cursor::cursorPacingOutput() const {
+    if (!config().input.cursor.vrrCursorPacing
+        || m_cursorHidden
+        || !std::holds_alternative<PassthroughGrab>(m_grab)
+        || m_server->sessionLocked()
+        || (m_server->overview() != nullptr && m_server->overview()->active())) {
+      return nullptr;
+    }
+    wlr_output* output = wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y);
+    if (output == nullptr || output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) {
+      return nullptr;
+    }
+    wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface;
+    View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
+    if (view == nullptr || !view->mapped() || !view->currentFullscreen()) {
+      return nullptr;
+    }
+    Output* monitor = view->currentOutput();
+    if (monitor == nullptr || monitor->wlr() != output) {
+      return nullptr;
+    }
+    const auto mode = view->resolvedRules().vrr;
+    const bool game = mode.has_value() ? *mode != VrrMode::Disabled : view->contentType() == ContentType::Game;
+    return game ? monitor : nullptr;
+  }
+
+  void Cursor::moveDevice(wlr_input_device* device, double x, double y, bool absolute) {
+    Output* output = cursorPacingOutput();
+    const bool paced = output != nullptr && output->beginCursorMove();
+    if (absolute) {
+      wlr_cursor_warp_absolute(m_cursor, device, x, y);
+    } else {
+      wlr_cursor_move(m_cursor, device, x, y);
+    }
+    if (paced) {
+      output->endCursorMove();
+      if (wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y) != output->wlr()) {
+        output->flushCursorMove();
+      }
+    }
+  }
+
   void Cursor::handleMotion(void* data) {
     auto* event = static_cast<wlr_pointer_motion_event*>(data);
     noteActivity();
@@ -1013,7 +1055,7 @@ namespace umbriel {
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
     const double oldX = m_cursor->x;
     const double oldY = m_cursor->y;
-    wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    moveDevice(&event->pointer->base, dx, dy);
     processMotion(event->time_msec, oldX, oldY);
   }
 
@@ -1055,11 +1097,14 @@ namespace umbriel {
     }
     confineRuleDelta(&dx, &dy);
     promotePendingModRightResize(m_cursor->x + dx, m_cursor->y + dy);
-    wlr_cursor_move(m_cursor, &event->pointer->base, dx, dy);
+    moveDevice(&event->pointer->base, dx, dy);
     processMotion(event->time_msec, oldX, oldY);
   }
 
   void Cursor::handleButton(void* data) {
+    if (Output* output = cursorPacingOutput()) {
+      output->flushCursorMove();
+    }
     auto* event = static_cast<wlr_pointer_button_event*>(data);
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {
       m_server->notifyIdleActivity();

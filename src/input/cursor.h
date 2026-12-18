@@ -313,6 +313,8 @@ namespace umbriel {
     static void onToolDestroy(wl_listener* listener, void* data);
     static void onToolSetCursor(wl_listener* listener, void* data);
 
+    Output* cursorPacingOutput() const;
+    void moveDevice(wlr_input_device* device, double x, double y, bool absolute = false);
     void handleMotion(void* data);
     void handleMotionAbsolute(void* data);
     void handleButton(void* data);

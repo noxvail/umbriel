@@ -645,7 +645,11 @@ void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_reg
   pixman_region32_intersect_rect(&clipped, damage, 0, 0, output->width, output->height);
 
   if (!pixman_region32_empty(&clipped)) {
-    wlr_output_schedule_frame(scene_output->output);
+    if (scene_output->pacing_cursor_move) {
+      scene_output->cursor_move_pending = true;
+    } else {
+      wlr_output_schedule_frame(scene_output->output);
+    }
     wlr_damage_ring_add(&scene_output->damage_ring, &clipped);
 
     pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &clipped);
@@ -2655,6 +2659,7 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
   // will be acknowledged by the backend so we don't need to keep track of it
   // anymore
   if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
+    scene_output->cursor_move_pending = false;
     scene_output_acknowledge_damage(scene_output, state);
   }
 
@@ -2713,6 +2718,12 @@ void wlr_scene_output_damage_box(struct wlr_scene_output* scene_output, const st
 
 static void scene_output_handle_needs_frame(struct wl_listener* listener, void* data) {
   struct wlr_scene_output* scene_output = wl_container_of(listener, scene_output, output_needs_frame);
+  if (scene_output->pacing_cursor_move) {
+    // wlroots emits this signal only on the clean-to-dirty edge. Leave that edge available for non-cursor work.
+    scene_output->output->needs_frame = false;
+    scene_output->cursor_move_pending = true;
+    return;
+  }
   wlr_output_schedule_frame(scene_output->output);
 }
 
@@ -3332,8 +3343,30 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
 bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output) {
   return scene_output->output->needs_frame
-      || !pixman_region32_empty(&scene_output->pending_commit_damage)
+      || (!scene_output->cursor_move_pending && !pixman_region32_empty(&scene_output->pending_commit_damage))
       || scene_output->gamma_lut_changed;
+}
+
+bool wlr_scene_output_begin_cursor_move(struct wlr_scene_output* scene_output) {
+  if (scene_output->pacing_cursor_move || wlr_scene_output_needs_frame(scene_output)) {
+    return false;
+  }
+  scene_output->pacing_cursor_move = true;
+  return true;
+}
+
+bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output) {
+  scene_output->pacing_cursor_move = false;
+  return scene_output->cursor_move_pending;
+}
+
+void wlr_scene_output_flush_cursor_move(struct wlr_scene_output* scene_output) {
+  if (scene_output->cursor_move_pending) {
+    scene_output->cursor_move_pending = false;
+    if (scene_output->output->enabled) {
+      wlr_output_schedule_frame(scene_output->output);
+    }
+  }
 }
 
 bool wlr_scene_output_commit(

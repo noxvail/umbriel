@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
 
@@ -52,6 +53,38 @@ static void request_frame(struct wlr_surface* surface, struct wl_client* client)
 static void frame(struct wlr_scene_surface* surface, struct wlr_scene_output* output) {
   struct wlr_scene_frame_done_event event = {.output = output, .when = {1, 0}};
   wl_signal_emit_mutable(&surface->buffer->events.frame_done, &event);
+}
+
+static void check_cursor_pacing(struct wlr_scene_output* scene) {
+  struct wlr_output* output = scene->output;
+  const bool enabled = output->enabled;
+  output->enabled = true;
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+
+  CHECK(wlr_scene_output_begin_cursor_move(scene));
+  wlr_output_update_needs_frame(output);
+  CHECK(wlr_scene_output_end_cursor_move(scene));
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  wlr_scene_output_flush_cursor_move(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  CHECK(!wlr_scene_output_begin_cursor_move(scene));
+
+  output->needs_frame = false;
+  CHECK(wlr_scene_output_begin_cursor_move(scene));
+  const struct wlr_box before = {.x = 4, .y = 5, .width = 10, .height = 10};
+  const struct wlr_box after = {.x = 24, .y = 25, .width = 10, .height = 10};
+  wlr_scene_output_damage_box(scene, &before);
+  wlr_scene_output_damage_box(scene, &after);
+  CHECK(wlr_scene_output_end_cursor_move(scene));
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 4, 5, NULL));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 24, 25, NULL));
+  wlr_scene_output_damage_box(scene, &before);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  CHECK(!wlr_scene_output_begin_cursor_move(scene));
+  wlr_scene_output_flush_cursor_move(scene);
+  output->enabled = enabled;
 }
 
 int main(void) {
@@ -137,6 +170,7 @@ int main(void) {
   extents = pixman_region32_extents(&capture_output->pending_commit_damage);
   CHECK((extents->x2 - extents->x1) * (extents->y2 - extents->y1) == 24 * 24);
   capture->transform = WL_OUTPUT_TRANSFORM_NORMAL;
+  check_cursor_pacing(desktop_output);
 
   wl_signal_emit_mutable(&surface.events.destroy, &surface);
   wlr_scene_node_destroy(&desktop->tree.node);
