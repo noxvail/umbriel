@@ -954,6 +954,9 @@ namespace umbriel {
     if (view == nullptr) {
       return;
     }
+    if (m_ipc) {
+      m_ipc->diagnostics().forget(*view);
+    }
     for (const auto& output : m_outputs) {
       output->forgetHdrView(view);
     }

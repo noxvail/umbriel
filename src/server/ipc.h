@@ -1,5 +1,6 @@
 #pragma once
 
+#include "server/diagnostics.h"
 #include "server/event_pacer.h"
 
 #include <array>
@@ -48,6 +49,7 @@ namespace umbriel {
     Ipc(const Ipc&) = delete;
     Ipc& operator=(const Ipc&) = delete;
 
+    Diagnostics& diagnostics() { return m_diagnostics; }
     void notifyThemeChanged();
     void notifyOverviewChanged();
     void notifyKeyboardLayoutChanged();
@@ -115,6 +117,7 @@ namespace umbriel {
     void dropLiveOwner(Connection& connection);
 
     Server* m_server;
+    Diagnostics m_diagnostics;
     std::string m_socketPath;
     Connection* m_audio = nullptr;
     int m_listenFd = -1;

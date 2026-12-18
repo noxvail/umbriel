@@ -126,6 +126,60 @@ The counters survive configuration reloads and power cycles. They reset when Umb
 
 Scanout-triggered subscription notifications and routine log messages still wait until a state has held for half a second. Counter increments alone do not trigger subscription events. Other output events can carry a newer snapshot before that interval expires. Poll `outputs` when immediate state or updated counters are needed. See [direct scanout](display-features.md#direct-scanout) for the reasons.
 
+## Window diagnostics
+
+Use `umbriel windows --json` to find the window ID while the game is running.
+Start one session with that ID. Omit the ID to select the focused window.
+If you run the command in a terminal, the terminal can have focus.
+Changing focus later keeps the original target.
+
+```sh
+umbriel diag start "$window_id"
+umbriel diag status
+umbriel diag stop --json
+```
+
+Some games draw in a separate subsurface. To measure one, list the mapped buffers for the window.
+Set `surface_id` to the numeric ID of the desired subsurface. Start a new session with both IDs.
+
+```sh
+umbriel color -j | jq --arg id "$window_id" '
+  .surfaces[] | select(.id == $id) | .buffers[] | select(.role == "subsurface")
+'
+umbriel diag start "$window_id" "$surface_id"
+```
+
+All three commands accept `--json`. The IPC request uses `{"cmd":"diag","args":["start","window-id","surface-id"]}`,
+`{"cmd":"diag","args":["status"]}`, or `{"cmd":"diag","args":["stop"]}`.
+
+The window ID and surface ID are optional strings. A surface ID requires a window ID.
+
+Collection starts only on request and runs in memory. No reload or game restart is required.
+A second start fails while a session is active. Closing or unmapping the window ends the session.
+The session also ends when the selected child unmaps or detaches.
+A remapped child requires a new start. Check its ID again before starting.
+Collection ends if the output disappears or Umbriel detects a disabled output or a move to another output.
+Use `status` or `stop` to read the final report until the next successful start or compositor exit.
+Before the first session both commands report `{"active":false}`.
+
+- `window.buffers` measures the time between client submissions of non-null buffers on the root surface.
+  A game that draws in a subsurface can have few or no root submissions.
+- `window.subsurfaces` is empty unless you select a child. Its entry gives the child's ID, buffer dimensions
+  at the start, and separate `buffers` timing. Each stream counts only submissions to its own surface.
+- `output.presentations` measures the time between successful presentation timestamps for the entire output.
+  Other windows and cursor updates can contribute. Neither stream measures the game's internal frame rate.
+  `discarded` counts failed presentations. `invalid_timestamps` counts zero or non-increasing timestamps.
+- `events` counts valid events since the start. Each stream retains up to 4,096 recent intervals in `samples`.
+  `hz` is the reciprocal of the mean interval in seconds. `interval_ms` gives the median, p95, p99 and maximum
+  in milliseconds. These fields are `null` until the stream has two valid events.
+- `output.commits` and `output.scanout_commits` count accepted scene buffers since the start.
+  `scanout_window_id` identifies the current direct scanout window when available.
+- `cursor` reports the visible output cursors as `hardware`, `software`, `mixed`, or `hidden`.
+  The hardware and software counters sample these paths at valid presentations. Mixed samples count in both.
+- HDR, VRR, cursor, scanout state and image-copy capture flags describe the state at query or stop time.
+  The counts in `hdr_presents`, `vrr_presents` and both `captured_presents` fields sample these states
+  when the output reports a valid presentation. These counts cover the full session.
+
 ## Effect inspection
 
 `umbriel effects` prints tables; `--json` exposes `presets`, `pools`, `cursor`, and `owners`. Presets and pools keep their configuration declaration order, including includes. Each preset has `name`, `kind`, and current-source `state`: `inert` means missing or empty source, `unreferenced` means no registry entry, `failed` means compilation failed, and `compiled` means a usable program. Border presets also report their configured `overlay`.

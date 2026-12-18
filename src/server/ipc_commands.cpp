@@ -1986,6 +1986,7 @@ namespace umbriel {
   }
 
   namespace {
+    constexpr std::array kDiagChoices{std::string_view{"start"}, std::string_view{"status"}, std::string_view{"stop"}};
     constexpr std::array kRevokeChoices{std::string_view{kRevokeAllWord}};
     constexpr std::array kUnsetChoices{std::string_view{kUnsetAllWord}};
     constexpr std::array kOnOffChoices{std::string_view{"on"}, std::string_view{"off"}};
@@ -2034,6 +2035,10 @@ namespace umbriel {
       {"layers", "", "list layer-shell surfaces", IpcCommandGroup::Inspect, false, &IpcCommands::layers, &printLayers},
       {"outputs", "", "list outputs and modes", IpcCommandGroup::Inspect, false, &IpcCommands::outputs, &printOutputs},
       {"color", "", "show color-management state", IpcCommandGroup::Inspect, false, &IpcCommands::color, &printColor},
+      {"diag", "start [window-id [surface-id]] | status | stop",
+       "measure window buffer submissions and output presentations", IpcCommandGroup::Inspect, true,
+       [](Server& server, IpcArgs args) { return server.ipc()->diagnostics().command(server, args); },
+       &printDiagnostics, 2, IpcArgCompletion(IpcArgCompletion::Kind::Choice, kDiagChoices, "diagnostics command")},
       {"tearing", "", "show tearing-control state", IpcCommandGroup::Inspect, false, &IpcCommands::tearing,
        &printTearing},
       {"keyboard-layouts", "", "list keyboard layouts", IpcCommandGroup::Inspect, false, &IpcCommands::keyboardLayouts,

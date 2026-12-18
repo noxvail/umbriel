@@ -1045,6 +1045,7 @@ core_sources = files(
   'src/cli/complete.cpp',
   'src/cli/completion_script.cpp',
   'src/server/action_request.cpp',
+  'src/server/diagnostics.cpp',
   'src/server/event_pacer.cpp',
   'src/server/ipc.cpp',
   'src/server/ipc_commands.cpp',

@@ -685,6 +685,7 @@ namespace umbriel {
 
   void Server::removeOutput(Output* output) {
     if (m_ipc != nullptr) {
+      m_ipc->diagnostics().forget(*output);
       m_ipc->forgetLiveProducer(*output);
     }
     const bool hadRuntimeEffect = output->screenEffectSlot().runtimeSelector.has_value();
