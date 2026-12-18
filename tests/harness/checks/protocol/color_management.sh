@@ -86,6 +86,7 @@ if ! grep -F "fallback: display does not advertise PQ" <<< "$color_human" > /dev
     || ! grep -F "color profile: none (resolved none), SDR gamut: native, mapping staged: no" <<< "$color_human" > /dev/null \
     || ! grep -F "panel primaries: none; panel transfer: none" <<< "$color_human" > /dev/null \
     || ! grep -F "surface " <<< "$color_human" > /dev/null \
+    || ! grep -F "matrix: none, range: none, chroma location: none" <<< "$color_human" > /dev/null \
     || ! grep -F "mastering luminance: unset; MaxCLL: 0; MaxFALL: 0" <<< "$color_human" > /dev/null; then
   echo "unexpected human-readable color diagnostics: $color_human"
   exit 1
@@ -331,9 +332,18 @@ if ! jq -e '
   and (.surfaces[] | select(.title == "wine-scrgb-auto-child")
     | .app_id == "wine-scrgb-auto-child"
       and .transfer_function == "extended linear"
-      and .primaries == "sRGB")
+      and .primaries == "sRGB"
+      and (.buffers | length) == 2
+      and any(.buffers[]; .role == "root" and .transfer_function == "none")
+      and any(.buffers[]; .role == "subsurface"
+        and .type == "shm" and .format == "AR24" and .modifier == "none"
+        and .width > 0 and .height > 0 and .surface_id > 0
+        and .transfer_function == "extended linear" and .primaries == "sRGB"
+        and .matrix == "none" and .matrix_explicit == false
+        and .range == "none" and .range_explicit == false
+        and .chroma_location == "none" and .chroma_location_explicit == false))
 ' <<< "$color" > /dev/null; then
-  echo "fullscreen Wine scRGB child metadata did not request automatic HDR: $color"
+  echo "unexpected color diagnostics for the fullscreen Wine scRGB child: $color"
   exit 1
 fi
 
@@ -358,6 +368,7 @@ if ! grep -q '^color-child-unmapped$' "$CLIENT_LOG" \
       and .outputs[0].hdr_requested == false
       and .outputs[0].hdr_active == false
       and .outputs[0].fallback_reason == ""
+      and any(.surfaces[]; .title == "wine-scrgb-auto-child" and [.buffers[].role] == ["root"])
     ' <<< "$color" > /dev/null; then
   echo "automatic HDR did not release after the Wine scRGB child surface unmapped: $color"
   exit 1

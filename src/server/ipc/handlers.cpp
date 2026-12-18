@@ -103,12 +103,9 @@ namespace umbriel {
     }
 
     nlohmann::json color(Server& server, const IpcRequest& /*request*/) {
-      const auto description = [&server](wlr_surface* root) {
-        const ColorDescription* hdr = server.surfaceColors().hdrDescription(root);
-        return hdr != nullptr ? hdr : server.surfaceColors().description(root);
-      };
       return ipcOk(colorReport(
-          server.outputs(), server.views(), server.colorManager().advertised(), *server.renderer(), description
+          server.outputs(), server.views(), server.colorManager().advertised(), *server.renderer(),
+          server.surfaceColors()
       ));
     }
 

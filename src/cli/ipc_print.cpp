@@ -249,6 +249,25 @@ namespace umbriel {
       }
     }
 
+    void printSurfaceBuffer(const nlohmann::json& buffer) {
+      const auto label = [&buffer](const std::string& key) {
+        const auto value = buffer.at(key).get<std::string>();
+        if (value == "none") {
+          return value;
+        }
+        return value + (buffer.at(key + "_explicit").get<bool>() ? " (explicit)" : " (default)");
+      };
+      std::println(
+          "  {} #{}: {}x{} {} {}, modifier {}, {}, {}", buffer.value("role", ""), buffer.value("surface_id", 0U),
+          buffer.value("width", 0), buffer.value("height", 0), buffer.value("type", "unknown"),
+          buffer.value("format", "unknown"), buffer.value("modifier", "none"),
+          buffer.value("transfer_function", "none"), buffer.value("primaries", "none")
+      );
+      std::println(
+          "    matrix: {}, range: {}, chroma location: {}", label("matrix"), label("range"), label("chroma_location")
+      );
+    }
+
     void printColor(const nlohmann::json& ok) {
       const auto& renderer = ok.at("renderer");
       std::println(
@@ -355,6 +374,11 @@ namespace umbriel {
         std::println(
             "  mastering display primaries: {}", surface.at("mastering_display_primaries").is_object() ? "set" : "unset"
         );
+        if (surface.contains("buffers")) {
+          for (const auto& buffer : surface.at("buffers")) {
+            printSurfaceBuffer(buffer);
+          }
+        }
       }
     }
 
