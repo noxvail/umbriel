@@ -86,6 +86,8 @@ namespace umbriel {
       Children children;
     } pending;
 
+    enum class Probe { Idle, Requested, Recheck, Done };
+
     struct Commit {
       uint32_t seq;
       bool set;
@@ -94,7 +96,7 @@ namespace umbriel {
       bool locked;
       bool predictable;
       Children children;
-      bool requested = false;
+      Probe probe = Probe::Idle;
       uint64_t wake = timestamp;
       wlr_output* probeOutput = nullptr;
       uint64_t probeInterval = 0;
@@ -108,7 +110,7 @@ namespace umbriel {
       }
 
       bool canRequestFrame(uint64_t barrierExpiry) const {
-        return predictable && !requested && !(wait && barrierExpiry);
+        return predictable && probe == Probe::Idle && !(wait && barrierExpiry);
       }
     };
 
@@ -262,6 +264,23 @@ namespace umbriel {
 
     uint64_t nextWake(uint64_t now) {
       Commit& head = queue.front();
+      if (head.probe == Probe::Recheck) {
+        if (now < head.wake) {
+          return head.wake;
+        }
+        head.probe = Probe::Done;
+        const uint64_t presented = std::exchange(head.wake, head.timestamp);
+        auto* output = singleOutput();
+        if (output && output == head.probeOutput && onlyTimingLock()) {
+          const auto cadence = static_cast<Output*>(output->data)->fixedRefreshCadence();
+          if (cadence.presented == presented
+              && cadence.interval == head.probeInterval
+              && canPresentAt(now, cadence.next(now), head.timestamp, head.wait ? barrierExpiry : 0)) {
+            wlr_output_schedule_frame(output);
+          }
+        }
+        return deadline();
+      }
       if (!head.canRequestFrame(barrierExpiry)) {
         return deadline();
       }
@@ -277,7 +296,7 @@ namespace umbriel {
         return head.wake;
       }
       if (head.timestamp > now && onlyTimingLock()) {
-        head.requested = true;
+        head.probe = Probe::Requested;
         wlr_output_schedule_frame(output);
       }
       return head.timestamp;
@@ -308,7 +327,18 @@ namespace umbriel {
       }
       Commit& head = queue.front();
       if (!canPresentAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
-        if (head.canRequestFrame(barrierExpiry) && head.timestamp > now && head.updateProbe(output, cadence, now)) {
+        if (head.probe == Probe::Requested
+            && output == head.probeOutput
+            && cadence.interval == head.probeInterval
+            && cadence.canRecheck(now, head.timestamp)
+            && !(head.wait && barrierExpiry)
+            && onlyTimingLock()) {
+          head.probe = Probe::Recheck;
+          head.wake = cadence.presented;
+          owner.markDirty();
+        } else if (head.canRequestFrame(barrierExpiry)
+                   && head.timestamp > now
+                   && head.updateProbe(output, cadence, now)) {
           owner.markDirty();
         }
         return false;
@@ -451,7 +481,11 @@ namespace umbriel {
     }
     Surface* state = wl_container_of(listener, state, clientCommit);
     if (state->waiting() && state->queue.front().seq == seq && state->queue.front().predictable) {
-      state->queue.front().requested = false;
+      auto& head = state->queue.front();
+      if (head.probe == Surface::Probe::Recheck) {
+        head.wake = head.timestamp;
+      }
+      head.probe = Surface::Probe::Idle;
       state->owner.markDirty();
     }
   }

@@ -28,6 +28,19 @@ UMBRIEL_TEST(predictOnlyWithFreshPresentationFeedback) {
   CHECK_EQ(overflow.next(UINT64_MAX), 0U);
 }
 
+UMBRIEL_TEST(recheckOnlyImminentFeedbackForTheNextRefresh) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK(sample.canRecheck(960, 1320));
+  CHECK(sample.canRecheck(999, 1001));
+  CHECK(!sample.canRecheck(959, 1320));
+  CHECK(!sample.canRecheck(960, 1000));
+  CHECK(!sample.canRecheck(960, 1321));
+  CHECK(!sample.canRecheck(1000, 1320));
+  CHECK(!umbriel::FixedRefreshCadence{}.canRecheck(1, 2));
+  const umbriel::FixedRefreshCadence overflow{UINT64_MAX - 1, 320};
+  CHECK(!overflow.canRecheck(UINT64_MAX - 2, UINT64_MAX));
+}
+
 UMBRIEL_TEST(wakeBeforeThePreviousFlipAfterIdle) {
   const umbriel::FixedRefreshCadence sample{100, 10};
   CHECK_EQ(sample.wakeTime(99), 99U);

@@ -28,6 +28,10 @@ namespace umbriel {
       return presented + interval;
     }
 
+    bool canRecheck(uint64_t now, uint64_t target) const {
+      return now < presented && presented - now <= interval / 8 && presented < target && target <= next(presented);
+    }
+
     uint64_t wakeTime(uint64_t target) const {
       if (!presented || !interval || target <= presented) {
         return target;
