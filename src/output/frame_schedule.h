@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 
 extern "C" {
 #include <wlr/backend/session.h>
@@ -32,11 +33,29 @@ namespace umbriel {
       return now < presented && presented - now <= interval / 8 && presented < target && target <= next(presented);
     }
 
+    bool usableSample(uint64_t now) const {
+      return presented
+          && interval
+          && presented <= UINT64_MAX - interval
+          && (presented > now ? presented - now <= interval / 8 : now - presented < interval);
+    }
+
+    std::optional<uint64_t> probeSequence(uint64_t now, uint64_t target, uint64_t sequence) const {
+      if (!usableSample(now) || target <= now || target <= presented) {
+        return std::nullopt;
+      }
+      const uint64_t steps = (target - presented - 1) / interval;
+      if (steps > 2 || steps > UINT64_MAX - sequence) {
+        return std::nullopt;
+      }
+      return sequence + steps;
+    }
+
     uint64_t wakeTime(uint64_t target) const {
       if (!presented || !interval || target <= presented) {
         return target;
       }
-      // After idle, request a fresh flip before the desired refresh. Never extrapolate the release time.
+      // After idle, request a fresh timing sample before the desired refresh. Never extrapolate the release time.
       const uint64_t periods = (target - presented - 1) / interval;
       return periods ? presented + (periods - 1) * interval + interval / 4 : presented;
     }

@@ -41,6 +41,30 @@ UMBRIEL_TEST(recheckOnlyImminentFeedbackForTheNextRefresh) {
   CHECK(!overflow.canRecheck(UINT64_MAX - 2, UINT64_MAX));
 }
 
+UMBRIEL_TEST(selectLastSequenceStrictlyBeforeTarget) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK(sample.probeSequence(1100, 1320, 30) == 30);
+  CHECK(sample.probeSequence(1100, 1321, 30) == 31);
+  CHECK(sample.probeSequence(1100, 1640, 30) == 31);
+  CHECK(sample.probeSequence(1100, 1641, 30) == 32);
+  CHECK(sample.probeSequence(1100, 1960, 30) == 32);
+  CHECK(!sample.probeSequence(1100, 1961, 30));
+  CHECK(!sample.probeSequence(1100, 1321, UINT64_MAX));
+  CHECK(!sample.probeSequence(1100, 1100, 30));
+  CHECK(!sample.probeSequence(960, 1000, 30));
+}
+
+UMBRIEL_TEST(rejectInvalidOrStaleSequenceSamples) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK(sample.usableSample(960));
+  CHECK(!sample.usableSample(959));
+  CHECK(sample.usableSample(1319));
+  CHECK(!sample.usableSample(1320));
+  CHECK(!umbriel::FixedRefreshCadence{}.usableSample(0));
+  const umbriel::FixedRefreshCadence overflow{UINT64_MAX - 1, 320};
+  CHECK(!overflow.usableSample(UINT64_MAX));
+}
+
 UMBRIEL_TEST(wakeBeforeThePreviousFlipAfterIdle) {
   const umbriel::FixedRefreshCadence sample{100, 10};
   CHECK_EQ(sample.wakeTime(99), 99U);

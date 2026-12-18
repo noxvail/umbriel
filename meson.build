@@ -965,6 +965,7 @@ core_sources = files(
   'src/output/output.cpp',
   'src/output/output_zoom.cpp',
   'src/output/hdr_metadata.cpp',
+  'src/output/timing_probe.cpp',
   'src/output/colorimetry.cpp',
   'src/input/seat.cpp',
   'src/input/toplevel_drag.cpp',

@@ -173,6 +173,8 @@ namespace umbriel {
     bool configuredCyclicWorkspaces() const;
     bool tearingRequested() const;
     FixedRefreshCadence fixedRefreshCadence() const;
+    bool requestTimingSample(uint64_t now, uint64_t target);
+    void resetTimingProbe();
     bool lastCommitTearing() const { return m_lastCommitTearing; }
     const std::optional<uint32_t>& lastPresentationFlags() const { return m_lastPresentationFlags; }
     const std::optional<bool>& lastPresentationPresented() const { return m_lastPresentationPresented; }
@@ -360,6 +362,16 @@ namespace umbriel {
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
     FixedRefreshCadence m_fixedCadence;
+    struct TimingProbe {
+      int fd = -1;
+      wl_event_source* source = nullptr;
+      uint64_t sequence = 0;
+      uint64_t expected = 0;
+      uint32_t commit = 0;
+    } m_timingProbe;
+    bool openTimingProbe();
+    static int onTimingSample(int fd, uint32_t mask, void* data);
+    bool acceptTimingSample(uint64_t timestamp);
     bool m_appliedConfiguredScale = false;
     wl_event_source* m_frameRetryTimer = nullptr;
     unsigned m_failedFrameCommits = 0; // frame commits failed in a row; paces armFrameRetry()

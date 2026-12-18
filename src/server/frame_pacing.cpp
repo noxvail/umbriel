@@ -86,7 +86,7 @@ namespace umbriel {
       Children children;
     } pending;
 
-    enum class Probe { Idle, Requested, Recheck, Done };
+    enum class Probe { Idle, Sequence, Requested, Recheck, Done };
 
     struct Commit {
       uint32_t seq;
@@ -289,13 +289,22 @@ namespace umbriel {
         head.updateProbe(nullptr, {}, now);
         return head.timestamp;
       }
-      if (!output->frame_pending || output != head.probeOutput || head.wake <= now) {
-        head.updateProbe(output, static_cast<Output*>(output->data)->fixedRefreshCadence(), now);
+      auto* desktop = static_cast<Output*>(output->data);
+      if (output->frame_pending && output == head.probeOutput && head.wake > now) {
+        return head.wake;
       }
+      const auto cadence = desktop->fixedRefreshCadence();
+      head.updateProbe(output, cadence, now);
       if (head.wake >= head.timestamp || head.wake > now) {
         return head.wake;
       }
       if (head.timestamp > now && onlyTimingLock()) {
+        if (!canPresentAt(now, cadence.next(now), head.timestamp, 0)) {
+          head.probe = Probe::Sequence;
+          if (desktop->requestTimingSample(now, head.timestamp)) {
+            return head.timestamp;
+          }
+        }
         head.probe = Probe::Requested;
         wlr_output_schedule_frame(output);
       }
@@ -327,7 +336,7 @@ namespace umbriel {
       }
       Commit& head = queue.front();
       if (!canPresentAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
-        if (head.probe == Probe::Requested
+        if ((head.probe == Probe::Requested || head.probe == Probe::Sequence)
             && output == head.probeOutput
             && cadence.interval == head.probeInterval
             && cadence.canRecheck(now, head.timestamp)
@@ -511,6 +520,28 @@ namespace umbriel {
       }
     }
     return released;
+  }
+
+  void FramePacing::timingSample(wlr_output* output) {
+    const auto cadence = static_cast<Output*>(output->data)->fixedRefreshCadence();
+    const uint64_t now = nowNs();
+    Surface* state;
+    wl_list_for_each(state, &m_active, active) {
+      if (!state->waiting()) {
+        continue;
+      }
+      auto& head = state->queue.front();
+      if (head.probe != Surface::Probe::Sequence
+          || head.probeOutput != output
+          || head.probeInterval != cadence.interval) {
+        continue;
+      }
+      if (cadence.canRecheck(now, head.timestamp) || canPresentAt(now, cadence.next(now), head.timestamp, 0)) {
+        head.probe = Surface::Probe::Recheck;
+        head.wake = cadence.presented;
+        markDirty();
+      }
+    }
   }
 
   void FramePacing::latched(wlr_output* output) {

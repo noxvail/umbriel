@@ -840,7 +840,8 @@ namespace umbriel {
   }
 
   FixedRefreshCadence Output::fixedRefreshCadence() const {
-    if (!m_desktopEnabled
+    if (!outputFrameAllowed(m_server->stopping(), m_server->session())
+        || !m_desktopEnabled
         || m_dpmsOff
         || !m_output->enabled
         || m_output->frame_pending
@@ -1771,6 +1772,7 @@ namespace umbriel {
   }
 
   Output::~Output() {
+    resetTimingProbe();
     m_server->unregisterAnimatable(m_zoom.get());
     if (m_backgroundPopupUpdate.link.next != nullptr) {
       wl_list_remove(&m_backgroundPopupUpdate.link);
@@ -2788,6 +2790,7 @@ namespace umbriel {
   }
 
   void Output::handleDestroy() {
+    resetTimingProbe();
     // The backend may still report the output as enabled during its destroy signal.
     m_desktopEnabled = false;
     if (m_output->data == this) {

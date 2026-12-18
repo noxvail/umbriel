@@ -22,6 +22,7 @@ namespace umbriel {
     ~FramePacing();
     bool prepare(wlr_output* output, FixedRefreshCadence cadence);
     void latched(wlr_output* output);
+    void timingSample(wlr_output* output);
     static void fenceReady(wlr_surface* surface, uint32_t seq);
 
   private:
