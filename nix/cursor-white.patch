@@ -1,0 +1,70 @@
+--- a/include/wlr/types/wlr_output.h
++++ b/include/wlr/types/wlr_output.h
+@@ -255,6 +255,7 @@
+ 	struct wlr_swapchain *cursor_swapchain;
+ 	struct wlr_buffer *cursor_front_buffer;
+ 	int software_cursor_locks; // number of locks forcing software cursors
++	float cursor_sdr_white_level;
+ 
+ 	struct wl_list layers; // wlr_output_layer.link
+ 
+@@ -429,6 +430,9 @@
+  * a lock.
+  */
+ void wlr_output_lock_software_cursors(struct wlr_output *output, bool lock);
++
++#define WLR_HAS_CURSOR_SDR_WHITE_LEVEL 1
++void wlr_output_set_cursor_sdr_white_level(struct wlr_output *output, float nits);
+ /**
+  * Render software cursors. The damage is in buffer-local coordinate space.
+  *
+--- a/types/output/cursor.c
++++ b/types/output/cursor.c
+@@ -292,7 +292,8 @@
+ static bool output_cursor_attempt_hardware(struct wlr_output_cursor *cursor) {
+ 	struct wlr_output *output = cursor->output;
+ 
+-	if (!output->impl->set_cursor || output->software_cursor_locks > 0) {
++	if (!output->impl->set_cursor || output->software_cursor_locks > 0 ||
++			(output->image_description && !cursor->color_transform)) {
+ 		return false;
+ 	}
+ 
+@@ -498,6 +499,26 @@
+ 	free(cursor);
+ }
+ 
++void wlr_output_set_cursor_sdr_white_level(struct wlr_output *output, float nits) {
++	if (output->cursor_sdr_white_level == nits) {
++		return;
++	}
++	output->cursor_sdr_white_level = nits;
++	if (!output->image_description ||
++			output->image_description->transfer_function != WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ) {
++		return;
++	}
++
++	struct wlr_output_cursor *cursor;
++	wl_list_for_each(cursor, &output->cursors, link) {
++		output_cursor_refresh_color_transform(cursor, output->image_description);
++	}
++	if (output->enabled && output->hardware_cursor &&
++			!output_cursor_attempt_hardware(output->hardware_cursor)) {
++		output_disable_hardware_cursor(output);
++	}
++}
++
+ bool output_cursor_refresh_color_transform(struct wlr_output_cursor *output_cursor,
+ 		const struct wlr_output_image_description *img_desc) {
+ 	wlr_color_transform_unref(output_cursor->color_transform);
+@@ -516,6 +537,10 @@
+ 	// Source is sRGB, which has reference == max
+ 	struct wlr_color_luminances dst_lum;
+ 	wlr_color_transfer_function_get_default_luminance(img_desc->transfer_function, &dst_lum);
++	if (img_desc->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ &&
++			output_cursor->output->cursor_sdr_white_level > 0) {
++		dst_lum.reference = output_cursor->output->cursor_sdr_white_level;
++	}
+ 	float luminance_multiplier = dst_lum.reference / dst_lum.max;
+ 	for (int i = 0; i < 9; ++i) {
+ 		matrix[i] *= luminance_multiplier;

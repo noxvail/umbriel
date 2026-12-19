@@ -5,7 +5,10 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_output_layout.h>
 
 static bool submit_solid_frame(struct wlr_render_pass* pass, int width, int height, float red) {
   wlr_render_pass_add_rect(
@@ -1326,6 +1329,127 @@ static bool check_pq_scene_pixel(const uint8_t pixel[static 4], const float nits
       fprintf(stderr, "FAIL: %s channel %zu: PQ code %d, expected %d\n", label, channel, actual, expected);
       ok = false;
     }
+  }
+  return ok;
+}
+
+static bool accept_cursor_mode(struct wlr_output* output, const struct wlr_output_state* state) {
+  return output->enabled && state->committed == WLR_OUTPUT_STATE_IMAGE_DESCRIPTION;
+}
+
+static bool commit_cursor_mode(struct wlr_scene_output* scene_output, bool hdr) {
+  struct wlr_output* output = scene_output->output;
+  const struct wlr_output_image_description pq = {
+      .primaries = WLR_COLOR_NAMED_PRIMARIES_BT2020,
+      .transfer_function = WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ,
+  };
+  struct wlr_output_state frame;
+  wlr_output_state_init(&frame);
+  bool staged = wlr_output_state_set_image_description(&frame, hdr ? &pq : NULL)
+      && wlr_scene_output_build_state(scene_output, &frame, NULL)
+      && check(frame.buffer && !output->hardware_cursor, "mode transition composites the cursor");
+  wlr_output_state_finish(&frame);
+  if (!staged) {
+    return false;
+  }
+
+  const struct wlr_output_impl* headless = output->impl;
+  struct wlr_output_impl backend = *headless;
+  backend.commit = accept_cursor_mode;
+  output->impl = &backend;
+  struct wlr_output_state state;
+  wlr_output_state_init(&state);
+  const bool ok =
+      wlr_output_state_set_image_description(&state, hdr ? &pq : NULL) && wlr_output_commit_state(output, &state);
+  wlr_output_state_finish(&state);
+  output->impl = headless;
+  return check(ok, "commit cursor output mode");
+}
+
+static bool check_cursor_white(struct fixture* fixture, float nits) {
+  struct wlr_output* output = fixture->output;
+  struct wlr_buffer* front = output->cursor_front_buffer;
+  if (!check(output->hardware_cursor != NULL && front != NULL, "cursor uses the hardware plane")) {
+    return false;
+  }
+  const float white = nits > 0.0f ? linear_to_pq(nits / 10000.0f) : 1.0f;
+  for (int x = 0; x < 2; ++x) {
+    const float alpha = x == 0 ? 1.0f : 0.5f;
+    const uint8_t code = to_u8(white * alpha);
+    const uint8_t expected[4] = {code, code, code, to_u8(alpha)};
+    uint8_t pixel[4];
+    if (!fixture_read_display_pixel(fixture, front, x, 0, pixel) || !codes_close(pixel, expected, 2)) {
+      fprintf(stderr, "FAIL: hardware cursor white at %.0f nits, alpha %.1f\n", nits, alpha);
+      return false;
+    }
+  }
+  return true;
+}
+
+static bool test_hdr_cursor_white(struct fixture* fixture) {
+  if (!enable_color_scene_output(fixture)) {
+    return false;
+  }
+  struct wlr_output* output = fixture->output;
+  output->supported_primaries |= WLR_COLOR_NAMED_PRIMARIES_BT2020;
+  output->supported_transfer_functions |= WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* scene_output = scene != NULL ? wlr_scene_output_create(scene, output) : NULL;
+  struct wlr_output_layout* layout = wlr_output_layout_create(fixture->display);
+  struct wlr_cursor* cursor = wlr_cursor_create();
+  const float pixels[2][4] = {{1.0f, 1.0f, 1.0f, 1.0f}, {0.5f, 0.5f, 0.5f, 0.5f}};
+  struct wlr_buffer* source = create_linear_buffer(pixels);
+  bool ok = check(
+      scene_output && cursor && source && layout && wlr_output_layout_add_auto(layout, output),
+      "create hardware cursor scene"
+  );
+  if (!ok) {
+    goto out;
+  }
+  wlr_cursor_attach_output_layout(cursor, layout);
+  wlr_cursor_set_buffer(cursor, source, 0, 0, 1);
+  ok = check_cursor_white(fixture, 0.0f);
+
+  wlr_scene_output_set_sdr_white_level(scene_output, 40.0f);
+  ok = commit_cursor_mode(scene_output, true) && ok;
+#ifndef WLR_HAS_CURSOR_SDR_WHITE_LEVEL
+  ok = check(output->hardware_cursor == NULL && output->software_cursor_locks > 0, "unpatched PQ uses software") && ok;
+#else
+  ok = check_cursor_white(fixture, 40.0f) && ok;
+  wlr_cursor_set_buffer(cursor, source, 1, 0, 1);
+  ok = check_cursor_white(fixture, 40.0f) && ok;
+  wlr_scene_output_set_sdr_white_level(scene_output, 203.0f);
+  ok = check_cursor_white(fixture, 203.0f) && ok;
+  wlr_scene_output_set_sdr_white_level(scene_output, 40.0f);
+  ok = check_cursor_white(fixture, 40.0f) && ok;
+  struct wlr_buffer* stationary = output->cursor_front_buffer;
+  ok = check(wlr_cursor_warp(cursor, NULL, 4, 4) && output->cursor_front_buffer == stationary, "move reuses cursor")
+      && ok;
+  const float warm[3] = {1.0f, 0.8f, 0.6f};
+  const float neutral[3] = {1.0f, 1.0f, 1.0f};
+  wlr_scene_output_set_hdr_white_point(scene_output, warm);
+  wlr_scene_output_set_sdr_white_level(scene_output, 80.0f);
+  ok =
+      check(output->hardware_cursor == NULL && output->software_cursor_locks == 1, "white point forces software") && ok;
+  wlr_scene_output_set_hdr_white_point(scene_output, neutral);
+  wlr_cursor_set_buffer(cursor, source, 0, 0, 1);
+  ok = check_cursor_white(fixture, 80.0f) && ok;
+#endif
+  wlr_scene_output_set_sdr_white_level(scene_output, 0.0f);
+  ok = commit_cursor_mode(scene_output, false) && check_cursor_white(fixture, 0.0f) && ok;
+
+out:
+  if (cursor != NULL) {
+    wlr_cursor_destroy(cursor);
+  }
+  if (layout != NULL) {
+    wlr_output_layout_destroy(layout);
+  }
+  if (source != NULL) {
+    wlr_buffer_drop(source);
+  }
+  if (scene != NULL) {
+    wlr_scene_node_destroy(&scene->tree.node);
   }
   return ok;
 }
@@ -4394,6 +4518,8 @@ int main(int argc, char* argv[]) {
     ok = test_scene_hdr_sdr_fallback(&fixture);
   } else if (strcmp(argv[1], "hdr-white-point") == 0) {
     ok = test_hdr_white_point(&fixture);
+  } else if (strcmp(argv[1], "hdr-cursor-white") == 0) {
+    ok = test_hdr_cursor_white(&fixture);
   } else if (strcmp(argv[1], "sdr-white-point-alpha") == 0) {
     ok = test_sdr_white_point_alpha(&fixture);
   } else if (strcmp(argv[1], "sdr-curve-consistency") == 0) {

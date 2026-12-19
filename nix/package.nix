@@ -49,7 +49,7 @@ stdenv.mkDerivation {
   buildInputs = [
     wayland
     wayland-protocols
-    wlroots_0_20
+    (import ./wlroots.nix wlroots_0_20)
     libxkbcommon
     libinput
     libei
