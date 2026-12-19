@@ -10,7 +10,9 @@ UMBRIEL_TEST(cursorUsesRemainingTimeSincePresentation) {
   using umbriel::cursorMoveDelayMs;
   constexpr uint64_t last = 1'000'000'000;
   CHECK_EQ(cursorMoveDelayMs(last, 0, false, 24), 0);
-  CHECK_EQ(cursorMoveDelayMs(last, last + 1, false, 24), 0);
+  CHECK_EQ(cursorMoveDelayMs(last, last + 1, false, 24), 42);
+  CHECK_EQ(cursorMoveDelayMs(last, last + 300'000, false, 10), 100);
+  CHECK_EQ(cursorMoveDelayMs(last + 100'300'000, last + 300'000, false, 10), 0);
   CHECK_EQ(cursorMoveDelayMs(last, last, false, 24), 42);
   CHECK_EQ(cursorMoveDelayMs(last + 25'000'000, last, false, 24), 17);
   CHECK_EQ(cursorMoveDelayMs(last + 41'999'999, last, false, 24), 1);

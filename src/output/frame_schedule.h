@@ -79,10 +79,10 @@ namespace umbriel {
 
   inline int cursorMoveDelayMs(uint64_t nowNs, uint64_t presentedNs, bool framePending, int minFps) {
     const int budgetMs = (1000 + minFps - 1) / minFps;
-    if (framePending) {
+    if (framePending || presentedNs > nowNs) {
       return budgetMs;
     }
-    if (!presentedNs || presentedNs > nowNs) {
+    if (!presentedNs) {
       return 0;
     }
     const uint64_t elapsedMs = (nowNs - presentedNs) / 1'000'000;
