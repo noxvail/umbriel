@@ -1131,9 +1131,8 @@ namespace umbriel {
         selected = m_previous;
       }
     }
-    // A scratchpad covers the workspace it was shown over, so switching away from it closes it unless it is sticky.
     if (ScratchpadManager* scratchpads = m_server->scratchpadManager();
-        scratchpads != nullptr && selected != m_active && !scratchpads->stickyOn(m_output)) {
+        scratchpads != nullptr && !scratchpads->stickyOn(m_output)) {
       scratchpads->dismissOn(m_output);
     }
     activate(selected);

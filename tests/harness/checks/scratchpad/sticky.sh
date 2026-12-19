@@ -72,6 +72,8 @@ done
 "$UMBRIEL" msg scratchpad-toggle roam > /dev/null
 wait_for_field "$ROAM" visible true
 wait_for_field "$ROAM" active true
+"$UMBRIEL" msg workspace-switch --index 1 > /dev/null
+expect_shown "reselecting the current workspace" true
 
 "$UMBRIEL" msg workspace-switch --index 2 > /dev/null
 expect_shown "a workspace switch" false
@@ -95,6 +97,11 @@ wait_for_field "$OTHER" active true
 # A pad without sticky still closes on a switch.
 "$UMBRIEL" msg scratchpad-toggle roam > /dev/null
 wait_for_field "$ROAM" visible false
+"$UMBRIEL" msg scratchpad-toggle anchored > /dev/null
+wait_for_field "$ANCHORED" visible true
+"$UMBRIEL" msg workspace-switch --index 1 > /dev/null
+wait_for_field "$ANCHORED" visible false
+wait_for_field "$PLAIN" active true
 "$UMBRIEL" msg scratchpad-toggle anchored > /dev/null
 wait_for_field "$ANCHORED" visible true
 "$UMBRIEL" msg workspace-switch --index 2 > /dev/null
