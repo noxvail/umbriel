@@ -77,6 +77,18 @@ namespace umbriel {
     return barrier <= now && target > now && target <= predicted;
   }
 
+  inline int cursorMoveDelayMs(uint64_t nowNs, uint64_t presentedNs, bool framePending, int minFps) {
+    const int budgetMs = (1000 + minFps - 1) / minFps;
+    if (framePending) {
+      return budgetMs;
+    }
+    if (!presentedNs || presentedNs > nowNs) {
+      return 0;
+    }
+    const uint64_t elapsedMs = (nowNs - presentedNs) / 1'000'000;
+    return elapsedMs >= static_cast<uint64_t>(budgetMs) ? 0 : budgetMs - static_cast<int>(elapsedMs);
+  }
+
   enum class OutputFrameFollowup {
     None,
     Schedule,

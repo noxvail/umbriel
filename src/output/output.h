@@ -378,6 +378,7 @@ namespace umbriel {
     static int onTimingSample(int fd, uint32_t mask, void* data);
     bool acceptTimingSample(uint64_t timestamp);
     bool m_appliedConfiguredScale = false;
+    uint64_t m_lastCursorPresentNs = 0;
     wl_event_source* m_cursorMoveTimer = nullptr;
     bool m_cursorMoveArmed = false;
     wl_event_source* m_frameRetryTimer = nullptr;

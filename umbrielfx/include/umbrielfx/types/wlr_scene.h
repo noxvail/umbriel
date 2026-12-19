@@ -444,6 +444,7 @@ struct wlr_scene_output {
     bool capture_exclusion_active;
     bool pacing_cursor_move;
     bool cursor_move_pending;
+    pixman_box32_t cursor_destination;
   } WLR_PRIVATE;
 };
 

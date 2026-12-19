@@ -3603,6 +3603,7 @@ UMBRIEL_TEST(cursorFollowsFocusDefaultsToDisabled) {
   const umbriel::Config defaults;
   CHECK(!defaults.input.cursor.followsFocus);
   CHECK(!defaults.input.cursor.vrrCursorPacing);
+  CHECK_EQ(defaults.input.cursor.vrrCursorMinFps, 24);
 }
 
 UMBRIEL_TEST(hardwareCursorCanBeDisabled) {
@@ -3611,6 +3612,7 @@ UMBRIEL_TEST(hardwareCursorCanBeDisabled) {
 [input.cursor]
 hardware_cursor = false
 vrr_cursor_pacing = true
+vrr_cursor_min_fps = 15
 follows_focus = true
 hide_when_typing = true
 )");
@@ -3622,6 +3624,7 @@ hide_when_typing = true
   CHECK(result.success);
   CHECK(!store.config().input.cursor.hardwareCursor);
   CHECK(store.config().input.cursor.vrrCursorPacing);
+  CHECK_EQ(store.config().input.cursor.vrrCursorMinFps, 15);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));

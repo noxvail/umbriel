@@ -6,6 +6,21 @@ using umbriel::OutputFrameFollowup;
 using umbriel::outputFrameFollowup;
 using umbriel::TearingCommitRecovery;
 
+UMBRIEL_TEST(cursorUsesRemainingTimeSincePresentation) {
+  using umbriel::cursorMoveDelayMs;
+  constexpr uint64_t last = 1'000'000'000;
+  CHECK_EQ(cursorMoveDelayMs(last, 0, false, 24), 0);
+  CHECK_EQ(cursorMoveDelayMs(last, last + 1, false, 24), 0);
+  CHECK_EQ(cursorMoveDelayMs(last, last, false, 24), 42);
+  CHECK_EQ(cursorMoveDelayMs(last + 25'000'000, last, false, 24), 17);
+  CHECK_EQ(cursorMoveDelayMs(last + 41'999'999, last, false, 24), 1);
+  CHECK_EQ(cursorMoveDelayMs(last + 42'000'000, last, false, 24), 0);
+  CHECK_EQ(cursorMoveDelayMs(last + 55'555'555, last, false, 15), 12);
+  CHECK_EQ(cursorMoveDelayMs(last * 2, last, false, 24), 0);
+  CHECK_EQ(cursorMoveDelayMs(last * 2, last, true, 24), 42);
+  CHECK_EQ(cursorMoveDelayMs(last, 0, true, 15), 67);
+}
+
 UMBRIEL_TEST(requireFixedHardwareVsync) {
   using umbriel::FixedRefreshCadence;
   CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, true, false).next(102), 110U);

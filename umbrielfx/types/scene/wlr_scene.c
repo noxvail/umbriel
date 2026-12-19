@@ -637,6 +637,27 @@ void logical_to_buffer_pixel_centers(
   pixman_region32_translate(region, data->capture_x, data->capture_y);
 }
 
+static void accumulate_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
+  wlr_damage_ring_add(&scene_output->damage_ring, damage);
+  pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, damage);
+}
+
+static void merge_cursor_destination(struct wlr_scene_output* scene_output) {
+  pixman_box32_t* box = &scene_output->cursor_destination;
+  if (box->x1 < box->x2) {
+    struct wlr_output* output = scene_output->output;
+    int width, height;
+    wlr_output_transformed_resolution(output, &width, &height);
+    pixman_region32_t damage;
+    pixman_region32_init_with_extents(&damage, box);
+    wlr_region_transform(&damage, &damage, wlr_output_transform_invert(output->transform), width, height);
+    pixman_region32_intersect_rect(&damage, &damage, 0, 0, output->width, output->height);
+    accumulate_damage(scene_output, &damage);
+    pixman_region32_fini(&damage);
+    *box = (pixman_box32_t){0};
+  }
+}
+
 void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
   struct wlr_output* output = scene_output->output;
 
@@ -650,9 +671,7 @@ void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_reg
     } else {
       wlr_output_schedule_frame(scene_output->output);
     }
-    wlr_damage_ring_add(&scene_output->damage_ring, &clipped);
-
-    pixman_region32_union(&scene_output->pending_commit_damage, &scene_output->pending_commit_damage, &clipped);
+    accumulate_damage(scene_output, &clipped);
   }
 
   pixman_region32_fini(&clipped);
@@ -2706,6 +2725,12 @@ static void scene_output_handle_damage(struct wl_listener* listener, void* data)
   struct wlr_scene_output* scene_output = wl_container_of(listener, scene_output, output_damage);
   struct wlr_output_event_damage* event = data;
 
+  // wlroots damages the old then the new cursor box. Only the first and last positions reach a buffer.
+  if (scene_output->pacing_cursor_move && scene_output->cursor_move_pending
+      && pixman_region32_n_rects(event->damage) == 1) {
+    scene_output->cursor_destination = *pixman_region32_extents(event->damage);
+    return;
+  }
   scene_output_damage_output_space(scene_output, event->damage);
 }
 
@@ -3362,6 +3387,7 @@ bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output) {
 
 void wlr_scene_output_flush_cursor_move(struct wlr_scene_output* scene_output) {
   if (scene_output->cursor_move_pending) {
+    merge_cursor_destination(scene_output);
     scene_output->cursor_move_pending = false;
     if (scene_output->output->enabled) {
       wlr_output_schedule_frame(scene_output->output);
@@ -4216,6 +4242,7 @@ bool wlr_scene_output_build_state(
 ) {
   struct wlr_output* output = scene_output->output;
   const bool enabled = state->committed & WLR_OUTPUT_STATE_ENABLED ? state->enabled : output->enabled;
+  merge_cursor_destination(scene_output);
   // Lock before collecting cursors for a pending HDR frame, then restore the
   // live output's policy until commit. Unlocking does not immediately restore
   // a hardware plane, so the pending frame keeps its composited cursor.

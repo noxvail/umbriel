@@ -46,6 +46,7 @@ theme = ""
 size = 24
 hardware_cursor = true
 vrr_cursor_pacing = false
+vrr_cursor_min_fps = 24
 follows_focus = false
 warp_on_open = false
 hide_when_typing = false
@@ -58,6 +59,7 @@ hide_on_touch = true
 | `theme`            | `""`    | Xcursor theme; empty uses the environment default.                |
 | `size`             | `24`    | Cursor size in logical pixels, 1 to 512.                          |
 | `vrr_cursor_pacing` | `false` | Pace the cursor with fullscreen games on a variable refresh rate display. |
+| `vrr_cursor_min_fps` | `24` | Target update rate for a moving cursor when pacing is enabled (10–120 FPS). |
 | `hardware_cursor`  | `true`  | Use a hardware cursor plane when available.                       |
 | `follows_focus`    | `false` | Move the cursor to the window focused from the keyboard.          |
 | `warp_on_open`     | `false` | Move the cursor to a new window that takes focus as it opens.     |
@@ -65,7 +67,8 @@ hide_on_touch = true
 | `hide_timeout_ms`  | `0`     | Hide after this many idle milliseconds, up to 3600000; `0` never. |
 | `hide_on_touch`    | `true`  | Hide the cursor while using the touchscreen.                      |
 
-- Set `vrr_cursor_pacing = true` to combine pointer motion with the next game frame. This applies to the focused fullscreen window with an enabling VRR rule or game content type. A disabled VRR rule takes priority. Both hardware and software cursors use the same policy. Mouse input reaches the client immediately. When the game stops drawing, a timer requests a display update within 42 ms of the first pending move. Whole-output and region capture can request updates independently.
+- Set `vrr_cursor_pacing = true` to combine pointer motion with the next game frame. This applies to the focused fullscreen window with an enabling VRR rule or game content type. A disabled VRR rule takes priority. Both hardware and software cursors use the same policy. Mouse input reaches the client immediately. Whole-output and region capture can request updates independently.
+- The first visible move after a long pause requests a frame immediately if no flip is pending. Continued motion shares game frames until the cursor deadline expires. At 24 FPS the interval is 42 ms. At 15 FPS it is 67 ms. A lower setting avoids extra updates during more slow frames but makes continuous movement less smooth in a paused game. A stationary cursor does not request periodic frames. Try `umbriel config set input.cursor.vrr_cursor_min_fps 15` and use `umbriel config unset input.cursor.vrr_cursor_min_fps` to restore the configured value.
 - Set `hardware_cursor = false` if the cursor flickers or disappears.
 - A hidden cursor releases hover, so the window under it stops showing hover state until the pointer moves. Games that lock the pointer keep it.
 - `follows_focus` moves the cursor to the window's center on keyboard focus changes, keyboard window moves, and activation from the desktop shell. New windows, an application activating one of its open windows, pointer-driven focus, gestures, and the replacement focus after a close do not move it.

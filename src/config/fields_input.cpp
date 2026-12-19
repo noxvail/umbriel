@@ -362,6 +362,7 @@ namespace umbriel {
           integer("size", 1, 512, &In::Cursor::size),
           boolean("hardware_cursor", &In::Cursor::hardwareCursor),
           boolean("vrr_cursor_pacing", &In::Cursor::vrrCursorPacing),
+          integer("vrr_cursor_min_fps", 10, 120, &In::Cursor::vrrCursorMinFps),
           boolean("follows_focus", &In::Cursor::followsFocus),
           boolean("warp_on_open", &In::Cursor::warpOnOpen),
           boolean("hide_when_typing", &In::Cursor::hideWhenTyping),

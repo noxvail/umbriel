@@ -1763,8 +1763,13 @@ namespace umbriel {
     if (!wlr_scene_output_end_cursor_move(m_sceneOutput) || m_cursorMoveArmed) {
       return;
     }
-    constexpr int maxCursorWaitMs = 42;
-    m_cursorMoveArmed = wl_event_source_timer_update(m_cursorMoveTimer, maxCursorWaitMs) == 0;
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
+    const int delay = cursorMoveDelayMs(
+        nowNs, m_lastCursorPresentNs, m_output->frame_pending, config().input.cursor.vrrCursorMinFps
+    );
+    m_cursorMoveArmed = delay > 0 && wl_event_source_timer_update(m_cursorMoveTimer, delay) == 0;
     if (!m_cursorMoveArmed) {
       flushCursorMove();
     }
@@ -2801,9 +2806,9 @@ namespace umbriel {
     if (event->presented) {
       const bool fixedRefresh =
           event->refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-      m_lastPresentNs = fixedRefresh
-          ? static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec)
-          : 0;
+      m_lastCursorPresentNs =
+          static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec);
+      m_lastPresentNs = fixedRefresh ? m_lastCursorPresentNs : 0;
       m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
     }
     if (SessionLock* lock = m_server->sessionLock()) {
