@@ -69,6 +69,47 @@ namespace umbriel {
     }
   };
 
+  class VrrPresentation {
+  public:
+    void invalidate() {
+      m_presented = 0;
+      m_confirmed = false;
+    }
+
+    void record(uint64_t timestamp, int period, int refreshMHz) {
+      if (!timestamp || period <= guard || refreshMHz <= 0 || period != 1'000'000'000'000LL / refreshMHz) {
+        invalidate();
+        return;
+      }
+      const auto interval = static_cast<uint64_t>(period);
+      m_confirmed = m_presented && m_interval == interval;
+      if (m_confirmed && (timestamp <= m_presented || timestamp - m_presented < interval - guard)) {
+        m_rejected = true;
+      }
+      m_presented = timestamp;
+      m_interval = interval;
+    }
+
+    uint64_t earliest(uint64_t now) const {
+      if (!m_confirmed
+          || m_rejected
+          || m_interval > UINT64_MAX - m_presented
+          || (m_presented > now && m_presented - now > maxFeedbackLead)) {
+        return 0;
+      }
+      const uint64_t bound = m_presented + m_interval - guard;
+      return now < bound ? bound : 0;
+    }
+
+  private:
+    static constexpr int guard = 250'000;
+    static constexpr uint64_t maxFeedbackLead = 500'000;
+    uint64_t m_presented = 0;
+    uint64_t m_interval = 0;
+    bool m_confirmed = false;
+    bool m_rejected = false;
+  };
+
   inline bool canReuseFifoWatchdog(uint64_t now, uint64_t armed, uint64_t target) {
     return now < armed && armed < target && armed - now >= target - armed;
   }

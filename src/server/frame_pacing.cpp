@@ -254,12 +254,12 @@ namespace umbriel {
       return umbrielfx_surface_single_desktop_output(surface);
     }
 
-    bool onlyTimingLock() const {
+    bool onlyTimingLock(bool requireBuffer = false) const {
       if (wl_list_empty(&surface->cached)) {
         return false;
       }
       wlr_surface_state* first = wl_container_of(surface->cached.next, first, cached_state_link);
-      return first->seq == queue.front().seq && first->cached_state_locks == 1;
+      return first->seq == queue.front().seq && first->cached_state_locks == 1 && (!requireBuffer || first->buffer);
     }
 
     uint64_t nextWake(uint64_t now) {
@@ -290,6 +290,16 @@ namespace umbriel {
         return head.timestamp;
       }
       auto* desktop = static_cast<Output*>(output->data);
+      if (output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) {
+        if (!output->frame_pending
+            && onlyTimingLock(true)
+            && canPresentAt(now, desktop->earliestVrrPresentation(now), head.timestamp, 0)
+            && !desktop->configuredTearingAllowed()) {
+          head.probe = Probe::Requested;
+          wlr_output_schedule_frame(output);
+        }
+        return head.timestamp;
+      }
       if (output->frame_pending && output == head.probeOutput && head.wake > now) {
         return head.wake;
       }
@@ -336,6 +346,9 @@ namespace umbriel {
       }
       Commit& head = queue.front();
       if (!canPresentAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
+        if (!cadence.interval) {
+          return false;
+        }
         if ((head.probe == Probe::Requested || head.probe == Probe::Sequence)
             && output == head.probeOutput
             && cadence.interval == head.probeInterval
@@ -352,7 +365,7 @@ namespace umbriel {
         }
         return false;
       }
-      if (!onlyTimingLock()) {
+      if (!onlyTimingLock(!cadence.interval)) {
         return false;
       }
       unlock();
@@ -500,15 +513,23 @@ namespace umbriel {
   }
 
   bool FramePacing::prepare(wlr_output* output, FixedRefreshCadence cadence) {
-    if (!cadence.interval || wl_list_empty(&m_active)) {
+    const bool vrr = output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    if (wl_list_empty(&m_active) || (!cadence.interval && !vrr)) {
       return false;
     }
     const uint64_t now = nowNs();
-    const uint64_t predicted = cadence.next(now);
+    auto* desktop = static_cast<Output*>(output->data);
+    const uint64_t predicted = vrr ? desktop->earliestVrrPresentation(now) : cadence.next(now);
+    if (vrr && !predicted) {
+      return false;
+    }
     m_work.clear();
     Surface* state;
     wl_list_for_each(state, &m_active, active) {
-      if (state->waiting() && state->queue.front().predictable) {
+      if (!state->waiting() || !state->queue.front().predictable) {
+        continue;
+      }
+      if (!vrr || canPresentAt(now, predicted, state->queue.front().timestamp, 0)) {
         m_work.push_back(state->surface);
       }
     }

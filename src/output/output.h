@@ -173,6 +173,7 @@ namespace umbriel {
     bool configuredCyclicWorkspaces() const;
     bool tearingRequested() const;
     FixedRefreshCadence fixedRefreshCadence() const;
+    uint64_t earliestVrrPresentation(uint64_t now) const;
     bool requestTimingSample(uint64_t now, uint64_t target);
     void resetTimingProbe();
     bool lastCommitTearing() const { return m_lastCommitTearing; }
@@ -241,6 +242,7 @@ namespace umbriel {
     static void notifySurfaceScaleIter(wlr_surface* surface, int sx, int sy, void* data);
 
   private:
+    bool presentationStable() const;
     bool audioPending() const;
     // Flushed at the top of handleFrame, in Dirty declaration order: layer arrange defines the usable area, which the
     // layout depends on, which the chrome over it depends on.
@@ -367,6 +369,7 @@ namespace umbriel {
     uint64_t m_lastPresentNs = 0;
     uint64_t m_refreshNs = 0;
     FixedRefreshCadence m_fixedCadence;
+    VrrPresentation m_vrrPresentation;
     struct TimingProbe {
       int fd = -1;
       wl_event_source* source = nullptr;

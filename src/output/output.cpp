@@ -36,6 +36,9 @@
 
 extern "C" {
 #include <umbrielfx/render/effect.h>
+#if UMBRIEL_HAS_DRM_BACKEND
+#include <wlr/backend/drm.h>
+#endif
 #include <wlr/util/transform.h>
 }
 
@@ -839,22 +842,32 @@ namespace umbriel {
     return (*m_lastPresentationFlags & WLR_OUTPUT_PRESENT_VSYNC) != 0;
   }
 
+  bool Output::presentationStable() const {
+    return outputFrameAllowed(m_server->stopping(), m_server->session())
+        && m_desktopEnabled
+        && !m_dpmsOff
+        && m_output->enabled
+        && !m_output->frame_pending
+        && m_trackedPresentationCommitSeq == m_output->commit_seq
+        && !m_trackingPresentation
+        && !m_vrrPending
+        && !m_lastCommitTearing
+        && !m_hasDeferredMode
+        && !m_failedFrameCommits;
+  }
+
   FixedRefreshCadence Output::fixedRefreshCadence() const {
-    if (!outputFrameAllowed(m_server->stopping(), m_server->session())
-        || !m_desktopEnabled
-        || m_dpmsOff
-        || !m_output->enabled
-        || m_output->frame_pending
-        || m_trackedPresentationCommitSeq != m_output->commit_seq
-        || m_trackingPresentation
-        || m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED
-        || m_vrrPending
-        || m_lastCommitTearing
-        || m_hasDeferredMode
-        || m_failedFrameCommits) {
+    if (m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED || !presentationStable()) {
       return {};
     }
     return m_fixedCadence;
+  }
+
+  uint64_t Output::earliestVrrPresentation(uint64_t now) const {
+    if (m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED || !presentationStable()) {
+      return 0;
+    }
+    return m_vrrPresentation.earliest(now);
   }
 
   void Output::resetTearingState() {
@@ -1340,6 +1353,7 @@ namespace umbriel {
       m_tearingRecovery.recordCommit(false, commitOk);
     }
     if (commitOk) {
+      m_vrrPresentation = {};
       m_lastCommitTearing = false;
       m_trackingPresentation = true;
       m_trackedPresentationCommitSeq = m_output->commit_seq;
@@ -2468,15 +2482,15 @@ namespace umbriel {
     const bool tearingPolicyRequested = tearingEligible(tearingView);
 
     bool tearingFrameEligible = tearingPolicyRequested;
-    if (!configuredTearingAllowed()) {
+    const bool allowTearing = configuredTearingAllowed();
+    if (!allowTearing) {
       m_tearingFallbackReason.clear();
     } else if (tearingView == nullptr) {
       m_tearingFallbackReason.clear();
     } else if (const std::optional<bool> rule = tearingView->resolvedRules().allowTearing; rule && !*rule) {
       m_tearingFallbackReason.clear();
-    } else if (
-        !tearingView->resolvedRules().allowTearing && !m_server->surfaceTreeTearingAsync(tearingView->rootSurface())
-    ) {
+    } else if (!tearingView->resolvedRules().allowTearing
+               && !m_server->surfaceTreeTearingAsync(tearingView->rootSurface())) {
       m_tearingFallbackReason.clear();
     } else if (m_server->sessionLocked()) {
       tearingFrameEligible = false;
@@ -2509,8 +2523,11 @@ namespace umbriel {
     const std::optional<bool> deferredApply = m_pageFlipRetry.take();
     const bool frameApplyPending =
         m_hdrTransition.pending(m_output->enabled, hdrRequested()) || deferredApply.has_value();
-    const bool predicted =
-        !frameApplyPending && !requestTearing && m_server->framePacing()->prepare(m_output, fixedRefreshCadence());
+    const bool vrrAllowsTearing = allowTearing && m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    const bool predicted = !frameApplyPending
+        && !requestTearing
+        && !vrrAllowsTearing
+        && m_server->framePacing()->prepare(m_output, fixedRefreshCadence());
 
     // Render + commit only if the scene actually changed or a gamma upload or VRR change is pending. All exit paths
     // below MUST reach the unconditional wlr_scene_output_send_frame_done call at the bottom: mailbox/FIFO clients
@@ -2651,6 +2668,7 @@ namespace umbriel {
         }
         if (vrrChange) {
           if (commitOk) {
+            m_vrrPresentation = {};
             kLog.info("output '{}': VRR {}", m_output->name, *vrrChange ? "enabled" : "disabled");
             m_server->updateOutputManagerConfig();
           } else {
@@ -2803,12 +2821,14 @@ namespace umbriel {
       m_tracyLastPresentSeq = event->seq;
     }
 #endif
+    uint64_t presentedNs = 0;
     if (event->presented) {
       const bool fixedRefresh =
           event->refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-      m_lastCursorPresentNs =
+      presentedNs =
           static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec);
-      m_lastPresentNs = fixedRefresh ? m_lastCursorPresentNs : 0;
+      m_lastCursorPresentNs = presentedNs;
+      m_lastPresentNs = fixedRefresh ? presentedNs : 0;
       m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
     }
     if (SessionLock* lock = m_server->sessionLock()) {
@@ -2820,10 +2840,23 @@ namespace umbriel {
     m_trackingPresentation = false;
     constexpr uint32_t required =
         WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_CLOCK | WLR_OUTPUT_PRESENT_HW_COMPLETION;
-    m_fixedCadence = FixedRefreshCadence::fromFeedback(
-        m_lastPresentNs, m_refreshNs, event->presented, (event->flags & required) == required,
-        m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED
-    );
+    const bool hardwareVsync = (event->flags & required) == required;
+    const bool vrr = m_output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    m_fixedCadence =
+        FixedRefreshCadence::fromFeedback(m_lastPresentNs, m_refreshNs, event->presented, hardwareVsync, vrr);
+#if UMBRIEL_HAS_DRM_BACKEND
+    const auto* mode = m_output->current_mode;
+    if (vrr
+        && hardwareVsync
+        && !m_lastCommitTearing
+        && mode
+        && mode->refresh == m_output->refresh
+        && wlr_output_is_drm(m_output)) {
+      m_vrrPresentation.record(presentedNs, event->refresh, mode->refresh);
+    } else {
+      m_vrrPresentation.invalidate();
+    }
+#endif
     m_lastPresentationPresented = event->presented;
     if (event->presented) {
       m_lastPresentationFlags = event->flags;

@@ -23,6 +23,61 @@ UMBRIEL_TEST(cursorUsesRemainingTimeSincePresentation) {
   CHECK_EQ(cursorMoveDelayMs(last, 0, true, 15), 67);
 }
 
+UMBRIEL_TEST(vrrNeedsTwoMatchingHardwarePeriods) {
+  umbriel::VrrPresentation timing;
+  constexpr uint64_t t = 1'000'000'000;
+  CHECK_EQ(timing.earliest(t), 0U);
+  timing.record(t, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(t), 0U);
+  timing.record(t + 5'000'000, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(t + 5'000'000), t + 8'916'666);
+  timing.record(t + 10'000'000, 8'333'333, 240'000);
+  CHECK_EQ(timing.earliest(t + 10'000'000), 0U);
+  timing.record(t + 15'000'000, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(t + 15'000'000), 0U);
+  timing.record(t + 25'000'000, 8'333'333, 120'000);
+  CHECK_EQ(timing.earliest(t + 25'000'000), 0U);
+}
+
+UMBRIEL_TEST(vrrGuardsOnlyTheNextPresentation) {
+  umbriel::VrrPresentation timing;
+  constexpr uint64_t last = 1'000'000'000;
+  timing.record(last - 4'161'000, 4'166'666, 240'000);
+  timing.record(last, 4'166'666, 240'000);
+  const auto bound = timing.earliest(last + 1'300'000);
+  CHECK_EQ(bound, last + 3'916'666);
+  CHECK(umbriel::canPresentAt(last + 1'300'000, bound, last + 3'666'666, 0));
+  CHECK(!umbriel::canPresentAt(last + 1'300'000, bound, last + 3'666'666, last + 2'000'000));
+  CHECK(!umbriel::canPresentAt(last, bound, bound + 1, 0));
+  CHECK_EQ(timing.earliest(bound), 0U);
+  CHECK_EQ(timing.earliest(last + 10'000'000), 0U);
+  CHECK_EQ(timing.earliest(last - 300'000), bound);
+  CHECK_EQ(timing.earliest(last - 600'000), 0U);
+}
+
+UMBRIEL_TEST(vrrRejectsInconsistentFeedbackUntilReset) {
+  constexpr uint64_t t = 1'000'000'000;
+  for (const uint64_t delta : {0U, 3'916'665U}) {
+    umbriel::VrrPresentation timing;
+    timing.record(t, 4'166'666, 240'000);
+    timing.record(t + delta, 4'166'666, 240'000);
+    CHECK_EQ(timing.earliest(t + delta), 0U);
+    timing.record(t + 10'000'000, 4'166'666, 240'000);
+    CHECK_EQ(timing.earliest(t + 10'000'000), 0U);
+  }
+}
+
+UMBRIEL_TEST(vrrCannotWrapOrUseMissingFeedback) {
+  umbriel::VrrPresentation timing;
+  timing.record(0, 4'166'666, 240'000);
+  timing.record(1, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(1), 0U);
+  timing.record(UINT64_MAX - 1, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(UINT64_MAX), 0U);
+  timing.record(1, 0, 0);
+  CHECK_EQ(timing.earliest(1), 0U);
+}
+
 UMBRIEL_TEST(requireFixedHardwareVsync) {
   using umbriel::FixedRefreshCadence;
   CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, true, false).next(102), 110U);
