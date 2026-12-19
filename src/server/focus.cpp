@@ -5,6 +5,7 @@
 #include "input/cursor.h"
 #include "input/seat.h"
 #include "layer/layer_surface.h"
+#include "layout/scrolling.h"
 #include "output/output.h"
 #include "overview/overview.h"
 #include "scene/node.h"
@@ -153,6 +154,16 @@ namespace umbriel {
       seatTarget->applySeatFocus(!overviewActive, raise);
     }
     Workspace* workspace = view->workspace();
+    const bool repeatedFullscreenPress = reason == FocusReason::PointerPress
+        && previous == view
+        && seatTarget == view
+        && workspace != nullptr
+        && workspace->active()
+        && workspace->focusedView() == view
+        && !overviewActive
+        && !m_deferredView
+        && view->currentFullscreen()
+        && view->scheduledFullscreen();
     if (workspace != nullptr && (!view->pinned() || workspace->active())) {
       workspace->setFocusedView(view, raise, !followsPointer);
     }
@@ -192,10 +203,15 @@ namespace umbriel {
     case FocusReason::Startup:
     case FocusReason::Refocus:
     case FocusReason::XdgActivation:
-    case FocusReason::ForeignActivation:
+    case FocusReason::ForeignActivation: {
+      const auto* scrolling = repeatedFullscreenPress ? workspace->scrollingLayout() : nullptr;
+      const double oldScroll = scrolling ? scrolling->scroll() : 0.0;
       workspace->activateFocusedColumn();
-      workspace->markArrange(true);
+      if (!repeatedFullscreenPress || (scrolling && scrolling->scroll() != oldScroll)) {
+        workspace->markArrange(true);
+      }
       break;
+    }
     case FocusReason::Grab:
       // No reveal: the grab is about to move/detach the tile; revealing would
       // shift computed grab offsets and cause a visual jump.
