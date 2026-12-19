@@ -56,6 +56,10 @@ spawn() {
 }
 
 assert_backdrop 250 255
+"$UMBRIEL" msg scratchpad-toggle > /dev/null
+assert_backdrop 120 135
+"$UMBRIEL" msg workspace-switch --index 1 > /dev/null
+assert_backdrop 250 255
 "$CLIENT" empty-home 300 200 > "$UMBRIEL_RUNTIME_DIR/empty-home.log" 2>&1 &
 wait_field empty-home active true
 "$UMBRIEL" msg scratchpad-toggle > /dev/null

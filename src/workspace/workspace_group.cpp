@@ -703,9 +703,7 @@ namespace umbriel {
         selected = m_previous;
       }
     }
-    // A scratchpad covers the workspace it was shown over, so switching away from it closes it unless it is sticky.
-    if (ScratchpadManager& scratchpads = m_context.desktop.scratchpads;
-        selected != m_active && !scratchpads.pads().stickyOn(m_output)) {
+    if (ScratchpadManager& scratchpads = m_context.desktop.scratchpads; !scratchpads.pads().stickyOn(m_output)) {
       scratchpads.dismissOn(m_output);
     }
     activate(selected);
