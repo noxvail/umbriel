@@ -271,7 +271,7 @@ namespace umbriel {
     // A copy of the live layout, not arranged; null when it cannot be copied.
     std::unique_ptr<Layout> previewLayout() const;
     void ensureFocusedVisible();
-    void activateFocusedColumn();
+    bool activateFocusedColumn();
     // Re-applies the centering policy after the focused column's extent changed, instead of only fitting it.
     void reevaluateFocusedColumn();
     void revealMovedFocusedColumn(int previousColumn);

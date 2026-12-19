@@ -181,6 +181,16 @@ namespace umbriel {
       seatTarget->activation().focus(!overviewActive, raise);
     }
     Workspace* workspace = view->workspace();
+    const bool repeatedFullscreenPress = reason == FocusReason::PointerPress
+        && previous == view
+        && seatTarget == view
+        && workspace != nullptr
+        && workspace->active()
+        && workspace->focusedView() == view
+        && !overviewActive
+        && m_deferredView == nullptr
+        && view->role().currentFullscreen()
+        && view->role().scheduledFullscreen();
     if (workspace != nullptr && (!view->placement().pinned() || workspace->active())) {
       workspace->setFocusedView(view, raise, !followsPointer);
     }
@@ -220,8 +230,9 @@ namespace umbriel {
     case FocusReason::Refocus:
     case FocusReason::XdgActivation:
     case FocusReason::ForeignActivation:
-      workspace->activateFocusedColumn();
-      workspace->markArrange(true);
+      if (workspace->activateFocusedColumn() || !repeatedFullscreenPress) {
+        workspace->markArrange(true);
+      }
       break;
     case FocusReason::Grab:
       // No reveal: the grab is about to move/detach the tile; revealing would
