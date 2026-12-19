@@ -114,6 +114,10 @@ namespace umbriel {
     return now < armed && armed < target && armed - now >= target - armed;
   }
 
+  inline bool canPrepareAt(uint64_t now, uint64_t predicted, uint64_t target, uint64_t barrier) {
+    return barrier <= now && target <= std::max(now, predicted);
+  }
+
   inline bool canPresentAt(uint64_t now, uint64_t predicted, uint64_t target, uint64_t barrier) {
     return barrier <= now && target > now && target <= predicted;
   }

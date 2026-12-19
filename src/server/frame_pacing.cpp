@@ -345,7 +345,7 @@ namespace umbriel {
         return false;
       }
       Commit& head = queue.front();
-      if (!canPresentAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
+      if (!canPrepareAt(now, predicted, head.timestamp, head.wait ? barrierExpiry : 0)) {
         if (!cadence.interval) {
           return false;
         }
@@ -520,16 +520,13 @@ namespace umbriel {
     const uint64_t now = nowNs();
     auto* desktop = static_cast<Output*>(output->data);
     const uint64_t predicted = vrr ? desktop->earliestVrrPresentation(now) : cadence.next(now);
-    if (vrr && !predicted) {
-      return false;
-    }
     m_work.clear();
     Surface* state;
     wl_list_for_each(state, &m_active, active) {
       if (!state->waiting() || !state->queue.front().predictable) {
         continue;
       }
-      if (!vrr || canPresentAt(now, predicted, state->queue.front().timestamp, 0)) {
+      if (!vrr || canPrepareAt(now, predicted, state->queue.front().timestamp, 0)) {
         m_work.push_back(state->surface);
       }
     }

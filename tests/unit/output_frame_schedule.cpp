@@ -173,6 +173,26 @@ UMBRIEL_TEST(onlyReuseLiveWatchdogsWithHalfTheTimeRemaining) {
   CHECK(!canReuseFifoWatchdog(100, 125, 0));
 }
 
+UMBRIEL_TEST(prepareCommitThatBecameDueAfterFrameRequest) {
+  using umbriel::canPrepareAt;
+  using umbriel::canPresentAt;
+  CHECK(canPresentAt(100, 110, 105, 0));
+  CHECK(!canPresentAt(105, 110, 105, 0));
+  CHECK(canPrepareAt(105, 110, 105, 0));
+  CHECK(canPrepareAt(106, 110, 105, 0));
+  CHECK(canPrepareAt(111, 0, 105, 0));
+  CHECK(!canPrepareAt(111, 0, 112, 0));
+}
+
+UMBRIEL_TEST(prepareRespectsPredictionAndFifoBarrier) {
+  using umbriel::canPrepareAt;
+  CHECK(canPrepareAt(100, 110, 110, 100));
+  CHECK(!canPrepareAt(100, 110, 111, 0));
+  CHECK(!canPrepareAt(100, 110, 105, 101));
+  CHECK(!canPrepareAt(105, 0, 104, 106));
+  CHECK(canPrepareAt(106, 0, 104, 106));
+}
+
 UMBRIEL_TEST(timestampCanUseNextRefreshButFifoMustUseRealTime) {
   using umbriel::canPresentAt;
   CHECK(canPresentAt(101, 110, 109, 0));
