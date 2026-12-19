@@ -278,6 +278,7 @@ if build_tests
     'hdr-white-point-math',
     'compose-lut-fold',
     'hdr-white-point',
+    'hdr-cursor-white',
     'sdr-white-point-alpha',
     'sdr-curve-consistency',
     'sdr-transfer-policy',

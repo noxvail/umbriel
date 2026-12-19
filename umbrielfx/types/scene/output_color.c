@@ -11,24 +11,32 @@
 #include <string.h>
 #include <wlr/types/wlr_output.h>
 
+static bool is_pq(const struct wlr_output_image_description* description) {
+  return description != NULL && description->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+}
+
 bool scene_output_hdr_white_point_active(
     const struct wlr_scene_output* scene_output, const struct wlr_output_image_description* description
 ) {
-  return scene_output->hdr_white_point_active
-      && description != NULL
-      && description->transfer_function == WLR_COLOR_TRANSFER_FUNCTION_ST2084_PQ;
+  return scene_output->hdr_white_point_active && is_pq(description);
 }
 
 void scene_output_update_hdr_white_point_cursor(
     struct wlr_scene_output* scene_output, const struct wlr_output_image_description* description, bool enabled
 ) {
-  // A white-point adjustment on PQ needs software cursors so the cursor gets the same display transform.
-  const bool lock = enabled && scene_output_hdr_white_point_active(scene_output, description);
+  struct wlr_output* output = scene_output->output;
+  const bool changing_pq = output->hardware_cursor && is_pq(description) != is_pq(output->image_description);
+  bool needs_software = changing_pq || scene_output_hdr_white_point_active(scene_output, description);
+#ifndef WLR_HAS_CURSOR_SDR_WHITE_LEVEL
+  const float white = scene_output->sdr_white_level;
+  needs_software |= is_pq(description) && white > 0.0f && white != 203.0f;
+#endif
+  const bool lock = enabled && needs_software;
   if (lock == scene_output->hdr_white_point_cursor_locked) {
     return;
   }
 
-  wlr_output_lock_software_cursors(scene_output->output, lock);
+  wlr_output_lock_software_cursors(output, lock);
   scene_output->hdr_white_point_cursor_locked = lock;
 }
 
@@ -43,6 +51,13 @@ void wlr_scene_output_set_sdr_white_level(struct wlr_scene_output* scene_output,
   }
 
   scene_output->sdr_white_level = nits;
+#ifdef WLR_HAS_CURSOR_SDR_WHITE_LEVEL
+  wlr_output_set_cursor_sdr_white_level(scene_output->output, nits);
+#else
+  scene_output_update_hdr_white_point_cursor(
+      scene_output, scene_output->output->image_description, scene_output->output->enabled
+  );
+#endif
   scene_output->color_transform_dirty = true;
   scene_output_damage_whole(scene_output);
 }
