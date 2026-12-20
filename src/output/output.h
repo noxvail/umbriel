@@ -28,6 +28,7 @@ struct wlr_output_head_v1_state;
 struct wlr_buffer;
 struct wlr_output_layout_output;
 struct wlr_scene_rect;
+struct wlr_scene_buffer;
 struct wlr_scene_output;
 struct wlr_scene_optimized_blur;
 struct wlr_scene_tree;
@@ -205,9 +206,10 @@ namespace umbriel {
     void resetTearingState();
     void applyDirectScanoutConfig();
     void applyCursorConfig();
+    bool paceWithFullscreenGame() const;
     bool beginCursorMove();
     void endCursorMove();
-    void flushCursorMove();
+    void flushPacedUpdates();
     // Compare the live hardware cursor against the snapshot and, when it
     // changed and a cursor-metadata consumer wants it, damage the box it left
     // and the box it entered, so the transition reaches a delivered frame.
@@ -256,8 +258,11 @@ namespace umbriel {
     static void onBackgroundUpdate(wl_listener* listener, void* data);
     static void onBackgroundPopupUpdate(wl_listener* listener, void* data);
     static void onDestroy(wl_listener* listener, void* data);
-    static int onCursorMoveTimer(void* data);
-    void cancelCursorMoveTimer();
+    static int onPacingTimer(void* data);
+    bool canDeferUpdate() const;
+    bool deferOverlayFrame(wlr_scene_buffer* buffer);
+    bool armPacingTimer();
+    void cancelPacingTimer();
     static int onFrameRetryTimer(void* data);
     static int onEffectFrameTimer(void* data);
     static int onDirectScanoutTimer(void* data);
@@ -381,9 +386,9 @@ namespace umbriel {
     static int onTimingSample(int fd, uint32_t mask, void* data);
     bool acceptTimingSample(uint64_t timestamp);
     bool m_appliedConfiguredScale = false;
-    uint64_t m_lastCursorPresentNs = 0;
-    wl_event_source* m_cursorMoveTimer = nullptr;
-    bool m_cursorMoveArmed = false;
+    uint64_t m_lastPacingPresentNs = 0;
+    wl_event_source* m_pacingTimer = nullptr;
+    bool m_pacingArmed = false;
     wl_event_source* m_frameRetryTimer = nullptr;
     unsigned m_failedFrameCommits = 0; // frame commits failed in a row; paces armFrameRetry()
     wl_event_source* m_effectFrameTimer = nullptr;

@@ -658,7 +658,24 @@ static void merge_cursor_destination(struct wlr_scene_output* scene_output) {
   }
 }
 
-void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
+void wlr_scene_output_set_buffer_pacing(
+    struct wlr_scene_output* scene_output, bool (*defer)(struct wlr_scene_output*, struct wlr_scene_buffer*)
+) {
+  scene_output->defer_buffer_frame = defer;
+}
+
+bool scene_output_defer_buffer_frame(struct wlr_scene_output* scene_output, struct wlr_scene_buffer* buffer) {
+  if (!scene_output->defer_buffer_frame || wlr_scene_output_needs_frame(scene_output)
+      || !scene_output->defer_buffer_frame(scene_output, buffer)) {
+    return false;
+  }
+  scene_output->buffer_frame_pending = true;
+  return true;
+}
+
+static void damage_buffer(
+    struct wlr_scene_output* scene_output, const pixman_region32_t* damage, struct wlr_scene_buffer* buffer
+) {
   struct wlr_output* output = scene_output->output;
 
   pixman_region32_t clipped;
@@ -668,13 +685,17 @@ void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_reg
   if (!pixman_region32_empty(&clipped)) {
     if (scene_output->pacing_cursor_move) {
       scene_output->cursor_move_pending = true;
-    } else {
+    } else if (!buffer || !scene_output_defer_buffer_frame(scene_output, buffer)) {
       wlr_output_schedule_frame(scene_output->output);
     }
     accumulate_damage(scene_output, &clipped);
   }
 
   pixman_region32_fini(&clipped);
+}
+
+void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
+  damage_buffer(scene_output, damage, NULL);
 }
 
 void scene_output_damage_whole(struct wlr_scene_output* scene_output) {
@@ -1467,7 +1488,7 @@ void wlr_scene_buffer_set_buffer_with_options(
         (int)round((ly - scene_output->y) * output_scale)
     );
     output_to_buffer_coords(&output_damage, scene_output->output);
-    scene_output_damage(scene_output, &output_damage);
+    damage_buffer(scene_output, &output_damage, scene_buffer);
     pixman_region32_fini(&output_damage);
   }
 
@@ -2679,6 +2700,7 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
   // anymore
   if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
     scene_output->cursor_move_pending = false;
+    scene_output->buffer_frame_pending = false;
     scene_output_acknowledge_damage(scene_output, state);
   }
 
@@ -3368,7 +3390,8 @@ static enum scene_direct_scanout_result scene_entry_try_direct_scanout(
 
 bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output) {
   return scene_output->output->needs_frame
-      || (!scene_output->cursor_move_pending && !pixman_region32_empty(&scene_output->pending_commit_damage))
+      || (!scene_output->cursor_move_pending && !scene_output->buffer_frame_pending
+          && !pixman_region32_empty(&scene_output->pending_commit_damage))
       || scene_output->gamma_lut_changed;
 }
 
@@ -3385,10 +3408,11 @@ bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output) {
   return scene_output->cursor_move_pending;
 }
 
-void wlr_scene_output_flush_cursor_move(struct wlr_scene_output* scene_output) {
-  if (scene_output->cursor_move_pending) {
+void wlr_scene_output_flush_paced_updates(struct wlr_scene_output* scene_output) {
+  if (scene_output->cursor_move_pending || scene_output->buffer_frame_pending) {
     merge_cursor_destination(scene_output);
     scene_output->cursor_move_pending = false;
+    scene_output->buffer_frame_pending = false;
     if (scene_output->output->enabled) {
       wlr_output_schedule_frame(scene_output->output);
     }

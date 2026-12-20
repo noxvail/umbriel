@@ -58,8 +58,8 @@ hide_on_touch = true
 | ------------------ | ------- | ----------------------------------------------------------------- |
 | `theme`            | `""`    | Xcursor theme; empty uses the environment default.                |
 | `size`             | `24`    | Cursor size in logical pixels, 1 to 512.                          |
-| `vrr_cursor_pacing` | `false` | Pace the cursor with fullscreen games on a variable refresh rate display. |
-| `vrr_cursor_min_fps` | `24` | Target update rate for a moving cursor when pacing is enabled (10–120 FPS). |
+| `vrr_cursor_pacing` | `false` | Pace the cursor and passive overlays with fullscreen games on a variable refresh rate display. |
+| `vrr_cursor_min_fps` | `24` | Minimum update rate for cursor motion and overlay redraws when pacing is enabled (10–120 FPS). |
 | `hardware_cursor`  | `true`  | Use a hardware cursor plane when available.                       |
 | `follows_focus`    | `false` | Move the cursor to the window focused from the keyboard.          |
 | `warp_on_open`     | `false` | Move the cursor to a new window that takes focus as it opens.     |
@@ -68,6 +68,7 @@ hide_on_touch = true
 | `hide_on_touch`    | `true`  | Hide the cursor while using the touchscreen.                      |
 
 - Set `vrr_cursor_pacing = true` to combine pointer motion with the next game frame. This applies to the focused fullscreen window with an enabling VRR rule or game content type. A disabled VRR rule takes priority. Both hardware and software cursors use the same policy. Mouse input reaches the client immediately. Whole-output and region capture can request updates independently.
+- With the same switch enabled, redraws from mapped overlay layers that take no keyboard input can share game frames. This includes frame callbacks and subsurfaces. Overlay pacing works with a hidden cursor. Opening and closing the layer still request an immediate update. The cursor and overlays share one fallback deadline when the game stalls.
 - The first visible move after a long pause requests a frame immediately if no flip is pending. Continued motion shares game frames until the cursor deadline expires. At 24 FPS the interval is 42 ms. At 15 FPS it is 67 ms. A lower setting avoids extra updates during more slow frames but makes continuous movement less smooth in a paused game. A stationary cursor does not request periodic frames. Try `umbriel config set input.cursor.vrr_cursor_min_fps 15` and use `umbriel config unset input.cursor.vrr_cursor_min_fps` to restore the configured value.
 - Set `hardware_cursor = false` if the cursor flickers or disappears.
 - The fork’s Nix build uses a private wlroots 0.20 patch for hardware cursors. On PQ outputs, the cursor uses the output’s current `sdr_white`. Changing this value updates the image even when the pointer is stationary. Moving the pointer reuses that image.

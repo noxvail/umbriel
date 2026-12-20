@@ -445,6 +445,8 @@ struct wlr_scene_output {
     bool pacing_cursor_move;
     bool cursor_move_pending;
     pixman_box32_t cursor_destination;
+    bool buffer_frame_pending;
+    bool (*defer_buffer_frame)(struct wlr_scene_output*, struct wlr_scene_buffer*);
   } WLR_PRIVATE;
 };
 
@@ -1286,9 +1288,12 @@ struct wlr_scene_output_state_options {
  * is needed and an output commit can be skipped for the current frame.
  */
 bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output);
+void wlr_scene_output_set_buffer_pacing(
+    struct wlr_scene_output* scene_output, bool (*defer)(struct wlr_scene_output*, struct wlr_scene_buffer*)
+);
 bool wlr_scene_output_begin_cursor_move(struct wlr_scene_output* scene_output);
 bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output);
-void wlr_scene_output_flush_cursor_move(struct wlr_scene_output* scene_output);
+void wlr_scene_output_flush_paced_updates(struct wlr_scene_output* scene_output);
 
 /** Damage a box in wlr_output.events.damage coordinates. */
 void wlr_scene_output_damage_box(struct wlr_scene_output* scene_output, const struct wlr_box* box);

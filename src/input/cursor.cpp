@@ -973,29 +973,12 @@ namespace umbriel {
   }
 
   Output* Cursor::cursorPacingOutput() const {
-    if (!config().input.cursor.vrrCursorPacing
-        || m_cursorHidden
-        || !std::holds_alternative<PassthroughGrab>(m_grab)
-        || m_server->sessionLocked()
-        || (m_server->overview() != nullptr && m_server->overview()->active())) {
+    if (m_cursorHidden || !std::holds_alternative<PassthroughGrab>(m_grab)) {
       return nullptr;
     }
-    wlr_output* output = wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y);
-    if (output == nullptr || output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) {
-      return nullptr;
-    }
-    wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface;
-    View* view = surface != nullptr ? View::fromSurface(surface) : nullptr;
-    if (view == nullptr || !view->mapped() || !view->currentFullscreen()) {
-      return nullptr;
-    }
-    Output* monitor = view->currentOutput();
-    if (monitor == nullptr || monitor->wlr() != output) {
-      return nullptr;
-    }
-    const auto mode = view->resolvedRules().vrr;
-    const bool game = mode.has_value() ? *mode != VrrMode::Disabled : view->contentType() == ContentType::Game;
-    return game ? monitor : nullptr;
+    auto* underPointer = wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y);
+    Output* output = m_server->outputFromWlr(underPointer);
+    return output && output->paceWithFullscreenGame() ? output : nullptr;
   }
 
   void Cursor::moveDevice(wlr_input_device* device, double x, double y, bool absolute) {
@@ -1009,7 +992,7 @@ namespace umbriel {
     if (paced) {
       output->endCursorMove();
       if (wlr_output_layout_output_at(m_server->outputLayout(), m_cursor->x, m_cursor->y) != output->wlr()) {
-        output->flushCursorMove();
+        output->flushPacedUpdates();
       }
     }
   }
@@ -1103,7 +1086,7 @@ namespace umbriel {
 
   void Cursor::handleButton(void* data) {
     if (Output* output = cursorPacingOutput()) {
-      output->flushCursorMove();
+      output->flushPacedUpdates();
     }
     auto* event = static_cast<wlr_pointer_button_event*>(data);
     if (InputCapture* capture = m_server->inputCapture(); capture != nullptr && (capture->capabilities() & 2U) != 0) {

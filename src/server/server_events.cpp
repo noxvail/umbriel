@@ -657,6 +657,9 @@ namespace umbriel {
     }
     watch->destroy.notify = onImageCopySessionDestroy;
     wl_signal_add(&session->events.destroy, &watch->destroy);
+    if (Output* target = self->outputFromWlr(watch->output)) {
+      target->flushPacedUpdates();
+    }
     self->m_imageCopySessions.push_back(std::move(watch));
     self->scheduleSuspensionSync();
     self->refreshCaptureRuleEffects(session->source);

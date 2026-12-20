@@ -67,6 +67,10 @@ namespace umbriel {
   namespace {
     constexpr Logger kLog("output");
 
+    bool vrrPacingEnabled(const wlr_output* output) {
+      return config().input.cursor.vrrCursorPacing && output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+    }
+
     // Only inputs read by this screen program can cause damage. An empty but
     // present snapshot still matters to a shader reading feed availability.
     std::optional<LiveEffectUniforms>
@@ -238,6 +242,10 @@ namespace umbriel {
       std::abort();
     }
     wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, configuredDirectScanoutEnabled());
+    wlr_scene_output_set_buffer_pacing(m_sceneOutput, [](wlr_scene_output* scene, wlr_scene_buffer* buffer) {
+      auto* output = static_cast<Output*>(scene->output->data);
+      return output && output->deferOverlayFrame(buffer);
+    });
     // Before the first commit: effectCapturePending() reads it.
     m_zoom = std::make_unique<OutputZoom>(*this);
     m_server->registerAnimatable(m_zoom.get());
@@ -1489,6 +1497,9 @@ namespace umbriel {
   }
 
   void Output::updateVrr() {
+    if (m_pacingArmed && !paceWithFullscreenGame()) {
+      flushPacedUpdates();
+    }
     // A disabled output picks up VRR from applyConfiguredState when it is enabled again.
     if (!m_output->adaptive_sync_supported || !m_output->enabled) {
       return;
@@ -1499,7 +1510,7 @@ namespace umbriel {
     }
     // Apply with the next frame commit: a separate commit supersedes the pending page flip, and wlroots then never
     // resolves that frame's presentation feedback, stalling clients that pace on it.
-    flushCursorMove();
+    flushPacedUpdates();
     m_vrrPending = true;
     wlr_output_schedule_frame(m_output);
   }
@@ -1657,7 +1668,7 @@ namespace umbriel {
       return true;
     }
 
-    flushCursorMove();
+    flushPacedUpdates();
     const bool previous = m_dpmsOff;
     m_dpmsOff = dpmsOff;
     if (!applyConfiguredState()) {
@@ -1755,61 +1766,91 @@ namespace umbriel {
     return m_server->hasCopyCaptureFor(m_output);
   }
 
-  bool Output::beginCursorMove() {
-    if (!m_output->enabled
-        || m_vrrPending
-        || m_dpmsOff
-        || externalRenderLocks() > 0
-        || m_server->outputCaptured(m_output)) {
+  bool Output::paceWithFullscreenGame() const {
+    if (!vrrPacingEnabled(m_output)
+        || m_server->sessionLocked()
+        || (m_server->overview() && m_server->overview()->active())) {
       return false;
     }
-    if (m_cursorMoveTimer == nullptr) {
-      m_cursorMoveTimer =
-          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onCursorMoveTimer, this);
-      if (m_cursorMoveTimer == nullptr) {
-        return false;
-      }
+    wlr_surface* surface = m_server->seat()->wlr()->keyboard_state.focused_surface;
+    View* view = surface ? View::fromSurface(surface) : nullptr;
+    if (!view || !view->mapped() || !view->currentFullscreen() || view->currentOutput() != this) {
+      return false;
     }
-    return wlr_scene_output_begin_cursor_move(m_sceneOutput);
+    const auto mode = view->resolvedRules().vrr;
+    return mode.has_value() ? *mode != VrrMode::Disabled : view->contentType() == ContentType::Game;
+  }
+
+  bool Output::canDeferUpdate() const {
+    return m_output->enabled && !m_vrrPending && !m_dpmsOff && externalRenderLocks() == 0
+        && !m_server->outputCaptured(m_output);
+  }
+
+  bool Output::deferOverlayFrame(wlr_scene_buffer* buffer) {
+    if (!vrrPacingEnabled(m_output)) {
+      return false;
+    }
+    auto* scene = wlr_scene_surface_try_from_buffer(buffer);
+    auto* root = scene ? wlr_surface_get_root_surface(scene->surface) : nullptr;
+    auto* layer = root ? wlr_layer_surface_v1_try_from_wlr_surface(root) : nullptr;
+    return layer && root->mapped && layer->output == m_output
+        && layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY
+        && layer->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE
+        && paceWithFullscreenGame() && canDeferUpdate() && armPacingTimer();
+  }
+
+  bool Output::beginCursorMove() {
+    return canDeferUpdate() && wlr_scene_output_begin_cursor_move(m_sceneOutput);
   }
 
   void Output::endCursorMove() {
-    if (!wlr_scene_output_end_cursor_move(m_sceneOutput) || m_cursorMoveArmed) {
-      return;
+    if (wlr_scene_output_end_cursor_move(m_sceneOutput) && !armPacingTimer()) {
+      flushPacedUpdates();
+    }
+  }
+
+  bool Output::armPacingTimer() {
+    if (m_pacingArmed) {
+      return true;
+    }
+    if (m_pacingTimer == nullptr) {
+      m_pacingTimer =
+          wl_event_loop_add_timer(wl_display_get_event_loop(m_server->display()), onPacingTimer, this);
+      if (m_pacingTimer == nullptr) {
+        return false;
+      }
     }
     timespec now{};
     clock_gettime(CLOCK_MONOTONIC, &now);
     const uint64_t nowNs = static_cast<uint64_t>(now.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(now.tv_nsec);
     const int delay = cursorMoveDelayMs(
-        nowNs, m_lastCursorPresentNs, m_output->frame_pending, config().input.cursor.vrrCursorMinFps
+        nowNs, m_lastPacingPresentNs, m_output->frame_pending, config().input.cursor.vrrCursorMinFps
     );
-    m_cursorMoveArmed = delay > 0 && wl_event_source_timer_update(m_cursorMoveTimer, delay) == 0;
-    if (!m_cursorMoveArmed) {
-      flushCursorMove();
+    m_pacingArmed = delay > 0 && wl_event_source_timer_update(m_pacingTimer, delay) == 0;
+    return m_pacingArmed;
+  }
+
+  void Output::cancelPacingTimer() {
+    if (m_pacingArmed) {
+      wl_event_source_timer_update(m_pacingTimer, 0);
+      m_pacingArmed = false;
     }
   }
 
-  void Output::cancelCursorMoveTimer() {
-    if (m_cursorMoveArmed) {
-      wl_event_source_timer_update(m_cursorMoveTimer, 0);
-      m_cursorMoveArmed = false;
-    }
+  void Output::flushPacedUpdates() {
+    cancelPacingTimer();
+    wlr_scene_output_flush_paced_updates(m_sceneOutput);
   }
 
-  void Output::flushCursorMove() {
-    cancelCursorMoveTimer();
-    wlr_scene_output_flush_cursor_move(m_sceneOutput);
-  }
-
-  int Output::onCursorMoveTimer(void* data) {
+  int Output::onPacingTimer(void* data) {
     auto* output = static_cast<Output*>(data);
-    output->m_cursorMoveArmed = false;
-    output->flushCursorMove();
+    output->m_pacingArmed = false;
+    output->flushPacedUpdates();
     return 0;
   }
 
   void Output::applyCursorConfig() {
-    flushCursorMove();
+    flushPacedUpdates();
     const bool lockSoftwareCursor = !config().input.cursor.hardwareCursor;
     if (lockSoftwareCursor == m_softwareCursorLocked) {
       return;
@@ -1842,8 +1883,8 @@ namespace umbriel {
   }
 
   Output::~Output() {
-    if (m_cursorMoveTimer != nullptr) {
-      wl_event_source_remove(m_cursorMoveTimer);
+    if (m_pacingTimer != nullptr) {
+      wl_event_source_remove(m_pacingTimer);
     }
     resetTimingProbe();
     m_server->unregisterAnimatable(m_zoom.get());
@@ -2166,7 +2207,7 @@ namespace umbriel {
     if (!event->state->tearing_page_flip) {
       self->m_output.m_server->framePacing()->latched(event->output);
     }
-    self->m_output.cancelCursorMoveTimer();
+    self->m_output.cancelPacingTimer();
     self->m_output.recordDirectScanout(self->m_state, event->output->commit_seq);
     // A synchronous backend attempt can account for this built buffer only once.
     wl_list_remove(&self->m_commit.link);
@@ -2827,7 +2868,7 @@ namespace umbriel {
           event->refresh > 0 && m_output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
       presentedNs =
           static_cast<uint64_t>(event->when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event->when.tv_nsec);
-      m_lastCursorPresentNs = presentedNs;
+      m_lastPacingPresentNs = presentedNs;
       m_lastPresentNs = fixedRefresh ? presentedNs : 0;
       m_refreshNs = fixedRefresh ? static_cast<uint64_t>(event->refresh) : 0;
     }

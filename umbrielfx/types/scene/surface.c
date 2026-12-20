@@ -548,7 +548,10 @@ static void handle_scene_surface_surface_commit(struct wl_listener* listener, vo
   bool enabled = wlr_scene_node_coords(&scene_buffer->node, &lx, &ly);
   struct wlr_output* output = umbrielfx_surface_frame_pacing_output(surface->surface);
   if (!wl_list_empty(&surface->surface->current.frame_callback_list) && output && enabled) {
-    wlr_output_schedule_frame(output);
+    struct wlr_scene_output* desktop = wlr_scene_get_scene_output(scene_node_get_root(&scene_buffer->node), output);
+    if (!desktop || !scene_output_defer_buffer_frame(desktop, scene_buffer)) {
+      wlr_output_schedule_frame(output);
+    }
   }
   if (!wl_list_empty(&surface->surface->current.frame_callback_list) && enabled) {
     struct wlr_scene_output* capture_output;
