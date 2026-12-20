@@ -707,7 +707,9 @@ void scene_output_damage_whole(struct wlr_scene_output* scene_output) {
   pixman_region32_fini(&damage);
 }
 
-void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* damage) {
+static void damage_outputs(
+    struct wlr_scene* scene, const pixman_region32_t* damage, struct wlr_scene_buffer* source
+) {
   if (pixman_region32_empty(damage)) {
     return;
   }
@@ -720,9 +722,13 @@ void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* dama
     pixman_region32_translate(&output_damage, -scene_output->x, -scene_output->y);
     scale_region(&output_damage, scene_output->output->scale, true);
     output_to_buffer_coords(&output_damage, scene_output->output);
-    scene_output_damage(scene_output, &output_damage);
+    damage_buffer(scene_output, &output_damage, source);
     pixman_region32_fini(&output_damage);
   }
+}
+
+void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* damage) {
+  damage_outputs(scene, damage, NULL);
 }
 
 static void update_node_update_outputs(
@@ -1122,7 +1128,7 @@ scene_node_cleanup_when_disabled(struct wlr_scene_node* node, bool xwayland_rest
  * when disabling the node. Note that reparenting the node could lead to the node
  * being reparented to a disabled super tree.
  */
-void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) {
+static void update_node(struct wlr_scene_node* node, pixman_region32_t* damage, bool clip_changed) {
   scene_node_note_update(node);
   struct wlr_scene* scene = scene_node_get_root(node);
   struct scene_effects* effects = NULL;
@@ -1191,8 +1197,20 @@ void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) {
   pixman_region32_fini(&update_region);
 
   scene_node_visibility(node, damage);
-  scene_damage_outputs(scene, damage);
+  struct wlr_scene_buffer* source = NULL;
+  if (clip_changed && node->type == WLR_SCENE_NODE_BLUR) {
+    source = wlr_scene_blur_get_transparency_mask_source(wlr_scene_blur_from_node(node));
+  }
+  damage_outputs(scene, damage, source);
   pixman_region32_fini(damage);
+}
+
+void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) {
+  update_node(node, damage, false);
+}
+
+void scene_node_update_clip(struct wlr_scene_node* node) {
+  update_node(node, NULL, true);
 }
 
 struct wlr_scene_rect*

@@ -183,7 +183,7 @@ bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_re
     pixman_region32_fini(&clip->region);
     clip->region = copy;
   }
-  scene_node_update(node, NULL);
+  scene_node_update_clip(node);
   return true;
 }
 

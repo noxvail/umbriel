@@ -30,6 +30,7 @@ void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* dama
 void scene_node_bounds(struct wlr_scene_node* node, int x, int y, pixman_region32_t* visible);
 
 void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage);
+void scene_node_update_clip(struct wlr_scene_node* node);
 
 bool node_belongs_to(struct wlr_scene_node* node, struct wlr_scene_node* ancestor);
 
