@@ -300,6 +300,13 @@ namespace umbriel {
     wlr_layer_surface_v1_for_each_popup_surface(m_layerSurface, &DesktopOutput::notifySurfaceScaleIter, out);
   }
 
+  bool LayerSurface::passive() const {
+    const auto& state = m_layerSurface->current;
+    return state.exclusive_zone <= 0
+        && (state.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY || state.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
+        && state.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE;
+  }
+
   bool LayerSurface::exclusiveKeyboard() const {
     return acceptsKeyboard()
         && m_layerSurface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE;

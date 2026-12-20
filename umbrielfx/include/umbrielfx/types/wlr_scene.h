@@ -179,6 +179,7 @@ struct wlr_scene_surface {
     struct wl_listener frame_done;
     struct wl_listener surface_destroy;
     struct wl_listener surface_commit;
+    bool frame_callback_deferred;
   } WLR_PRIVATE;
 };
 
@@ -383,6 +384,8 @@ struct wlr_scene_output {
     bool pacing_cursor_move;
     bool cursor_move_pending;
     pixman_box32_t cursor_destination;
+    bool node_frame_pending;
+    bool (*defer_node_frame)(struct wlr_scene_output*, struct wlr_scene_node*);
     // The scene's cast_shadow_clock when this output last repainted cast shadows.
     uint64_t cast_shadow_clock;
     // The last composed buffer the output committed, locked. A frame without

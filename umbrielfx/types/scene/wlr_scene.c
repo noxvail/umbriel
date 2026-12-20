@@ -515,6 +515,23 @@ static void merge_cursor_destination(struct wlr_scene_output* scene_output) {
   }
 }
 
+void wlr_scene_output_set_node_pacing(
+    struct wlr_scene_output* scene_output, bool (*defer)(struct wlr_scene_output*, struct wlr_scene_node*)
+) {
+  scene_output->defer_node_frame = defer;
+}
+
+bool scene_output_defer_node_frame(struct wlr_scene_output* scene_output, struct wlr_scene_node* node) {
+  if (!node
+      || !scene_output->defer_node_frame
+      || wlr_scene_output_needs_frame(scene_output)
+      || !scene_output->defer_node_frame(scene_output, node)) {
+    return false;
+  }
+  scene_output->node_frame_pending = true;
+  return true;
+}
+
 void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
   struct wlr_output* output = scene_output->output;
 
@@ -525,7 +542,7 @@ void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_reg
   if (!pixman_region32_empty(&clipped)) {
     if (scene_output->pacing_cursor_move) {
       scene_output->cursor_move_pending = true;
-    } else {
+    } else if (!scene_output_defer_node_frame(scene_output, scene_output->scene->damage_source)) {
       wlr_output_schedule_frame(scene_output->output);
     }
     accumulate_damage(scene_output, &clipped);
@@ -2030,6 +2047,7 @@ static void scene_output_handle_commit(struct wl_listener* listener, void* data)
   // anymore
   if (state->committed & WLR_OUTPUT_STATE_BUFFER) {
     scene_output->cursor_move_pending = false;
+    scene_output->node_frame_pending = false;
     scene_output_acknowledge_damage(scene_output, state);
     // Only a frame this scene composed may be presented again; a scanned-out
     // client buffer may already belong to its client.
@@ -2619,7 +2637,9 @@ bool wlr_scene_output_needs_redraw(struct wlr_scene_output* scene_output) {
 
 bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output) {
   return scene_output->output->needs_frame
-      || (!scene_output->cursor_move_pending && !pixman_region32_empty(&scene_output->pending_commit_damage))
+      || (!scene_output->cursor_move_pending
+          && !scene_output->node_frame_pending
+          && !pixman_region32_empty(&scene_output->pending_commit_damage))
       || scene_output->gamma_lut_changed;
 }
 
@@ -2637,9 +2657,10 @@ bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output) {
 }
 
 void wlr_scene_output_flush_paced_updates(struct wlr_scene_output* scene_output) {
-  if (scene_output->cursor_move_pending) {
+  if (scene_output->cursor_move_pending || scene_output->node_frame_pending) {
     merge_cursor_destination(scene_output);
     scene_output->cursor_move_pending = false;
+    scene_output->node_frame_pending = false;
     if (scene_output->output->enabled) {
       wlr_output_schedule_frame(scene_output->output);
     }

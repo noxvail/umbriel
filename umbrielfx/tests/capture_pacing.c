@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_buffer.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
@@ -120,6 +121,101 @@ static void check_cursor_damage(struct wlr_scene_output* scene) {
   wlr_output_cursor_destroy(cursor);
 }
 
+static struct wlr_scene_buffer* overlay;
+static struct wlr_scene_tree* layer;
+
+static bool defer_overlay(struct wlr_scene_output* scene, struct wlr_scene_node* node) {
+  (void)scene;
+  return (overlay && node == &overlay->node) || (layer && (node == &layer->node || node->parent == layer));
+}
+
+static void destroy_buffer(struct wlr_buffer* buffer) { (void)buffer; }
+
+static void check_layer_lifecycle(struct wlr_scene_output* scene) {
+  layer = wlr_scene_tree_create(&scene->scene->tree);
+  assert(layer);
+  scene->output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  const float color[4] = {1, 0, 0, 1};
+  struct wlr_scene_rect* rect = wlr_scene_rect_create(layer, 12, 12, color);
+  assert(rect);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  wlr_scene_node_set_position(&layer->node, 20, 10);
+  wlr_scene_rect_set_size(rect, 20, 20);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  wlr_scene_node_set_enabled(&layer->node, false);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 2, 2, NULL));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 38, 28, NULL));
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+
+  scene->output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  wlr_scene_node_set_enabled(&layer->node, true);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  wlr_scene_node_destroy(&layer->node);
+  layer = NULL;
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 38, 28, NULL));
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+}
+
+static void
+check_buffer_pacing(struct wlr_scene_output* scene, struct wlr_scene_surface* real, struct wl_client* client) {
+  struct wlr_output* output = scene->output;
+  const bool enabled = output->enabled;
+  output->enabled = true;
+  wlr_scene_output_set_node_pacing(scene, defer_overlay);
+  check_layer_lifecycle(scene);
+  overlay = real->buffer;
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  const int before = callbacks;
+  request_frame(real->surface, client);
+  commit(real->surface, 0);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  frame(real, scene);
+  CHECK(callbacks == before);
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  frame(real, scene);
+  CHECK(callbacks == before + 1);
+
+  const struct wlr_buffer_impl impl = {.destroy = destroy_buffer};
+  struct wlr_buffer pixels;
+  wlr_buffer_init(&pixels, &impl, 32, 32);
+  overlay = wlr_scene_buffer_create(&scene->scene->tree, &pixels);
+  assert(overlay);
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  wlr_scene_buffer_set_buffer(overlay, &pixels);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 10, 10, NULL));
+  CHECK(wlr_scene_output_needs_redraw(scene));
+  scene->gamma_lut_changed = true;
+  CHECK(wlr_scene_output_needs_frame(scene));
+  scene->gamma_lut_changed = false;
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  const struct wlr_box game = {.x = 48, .y = 48, .width = 12, .height = 12};
+  wlr_scene_output_damage_box(scene, &game);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 10, 10, NULL));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 50, 50, NULL));
+  wlr_scene_output_flush_paced_updates(scene);
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  wlr_scene_buffer_set_buffer(overlay, &pixels);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  check_cursor_damage(scene);
+  wlr_scene_output_set_node_pacing(scene, NULL);
+  wlr_scene_node_destroy(&overlay->node);
+  overlay = NULL;
+  wlr_buffer_drop(&pixels);
+  output->enabled = enabled;
+}
+
 static void check_cursor_pacing(struct wlr_scene_output* scene) {
   struct wlr_output* output = scene->output;
   const bool enabled = output->enabled;
@@ -193,9 +289,12 @@ int main(void) {
   wlr_addon_set_init(&surface.addons);
   pixman_region32_init(&surface.opaque_region);
   struct wlr_scene_surface* real = wlr_scene_surface_create(&desktop->tree, &surface);
-  struct wlr_scene_surface* copy = wlr_scene_surface_create(&mirror->tree, &surface);
-  assert(real && copy);
+  assert(real);
   update(real, desktop_output);
+  check_buffer_pacing(desktop_output, real, client);
+  callbacks = 0;
+  struct wlr_scene_surface* copy = wlr_scene_surface_create(&mirror->tree, &surface);
+  assert(copy);
   CHECK(membership(&surface, monitor) != NULL);
   // Starting capture must preserve membership and frame pacing on the monitor.
   update(copy, capture_output);

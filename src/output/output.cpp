@@ -7,6 +7,7 @@
 #include "core/session_context.h"
 #include "core/session_state.h"
 #include "core/tracy.h"
+#include "layer/layer_surface.h"
 #include "output/desktop_frame.h"
 #include "output/frame_schedule.h"
 #include "output/greeter_layout.h"
@@ -28,6 +29,28 @@ namespace umbriel {
 
   namespace {
     constexpr Logger kLog("output");
+
+    bool deferLayerFrame(wlr_scene_output* scene, wlr_scene_node* node) {
+      if (!config().input.cursor.vrrCursorPacing
+          || scene->output->adaptive_sync_status != WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED) {
+        return false;
+      }
+      DesktopOutput* output = DesktopOutput::from(scene->output);
+      if (output == nullptr) {
+        return false;
+      }
+      for (; node->parent != nullptr; node = &node->parent->node) {
+        if (node->parent == output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY)
+            || node->parent == output->layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)) {
+          auto* owner = sceneNodeFrom(node->data);
+          return owner != nullptr
+              && owner->kind == SceneNodeKind::LayerSurface
+              && static_cast<LayerSurface*>(owner)->passive()
+              && output->deferPacedUpdate();
+        }
+      }
+      return false;
+    }
   } // namespace
 
   Output::Output(
@@ -89,6 +112,7 @@ namespace umbriel {
       kLog.error("output '{}': failed to create scene output", wlr()->name);
       std::abort();
     }
+    wlr_scene_output_set_node_pacing(sceneOutput(), deferLayerFrame);
     m_scene.clock.add(&m_zoom);
 
     m_frame.notify = onFrame;

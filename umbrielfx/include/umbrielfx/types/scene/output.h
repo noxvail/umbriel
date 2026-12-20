@@ -33,6 +33,10 @@ bool wlr_scene_output_set_sdr_transfer_function(
  */
 void wlr_scene_output_set_hdr_white_point(struct wlr_scene_output* scene_output, const float srgb_white[3]);
 
+void wlr_scene_output_set_node_pacing(
+    struct wlr_scene_output* scene_output, bool (*defer)(struct wlr_scene_output*, struct wlr_scene_node*)
+);
+
 /** Scene work pending independently of an output request such as a hardware cursor move. */
 bool wlr_scene_output_needs_redraw(struct wlr_scene_output* scene_output);
 

@@ -60,8 +60,8 @@ hide_on_touch = true
 | `theme`              | `""`    | Xcursor theme; empty uses the environment default.                |
 | `size`               | `24`    | Cursor size in logical pixels, 1 to 512.                          |
 | `hardware_cursor`    | `true`  | Use a hardware cursor plane when available.                       |
-| `vrr_cursor_pacing`  | `false` | Use game pacing for hardware and software cursors under VRR.      |
-| `vrr_cursor_min_fps` | `24`    | Target rate for a moving cursor with game pacing, 10 to 120 FPS.  |
+| `vrr_cursor_pacing`  | `false` | Pace cursor motion and passive layers with fullscreen VRR games.  |
+| `vrr_cursor_min_fps` | `24`    | Minimum rate for paced updates, 10 to 120 FPS.                    |
 | `follows_focus`      | `false` | Move the cursor to the window focused from the keyboard.          |
 | `warp_on_open`       | `false` | Move the cursor to a new window that takes focus as it opens.     |
 | `hide_when_typing`   | `false` | Hide the cursor after a non-modifier key press.                   |
@@ -70,6 +70,7 @@ hide_on_touch = true
 
 - With `vrr_cursor_pacing = true`, cursor motion waits for the next frame of the focused fullscreen game. VRR must be active. A window rule that enables VRR qualifies the window. Without a rule, the window must report game content. A rule that disables VRR takes priority.
 - Mouse input reaches the client immediately. Clicks, cursor image changes and output capture can request their own updates. After a pause the first move requests a frame immediately unless a flip is pending. A moving cursor waits up to 42 ms at 24 FPS or 100 ms at 10 FPS. A stationary cursor requests no periodic updates.
+- The same switch lets overlay and background layers share game frames when they reserve no workspace area and take no keyboard input. Their redraws and frame callbacks share the cursor deadline even when the cursor is hidden. Popups and interactive layers keep their normal scheduling.
 - Set `hardware_cursor = false` if the cursor flickers or disappears.
 - The fork’s Nix build uses a private wlroots 0.20 patch for hardware cursors. On PQ outputs, the cursor uses the output’s current `sdr_white`. Changing this value updates the image even when the pointer is stationary. Moving the pointer reuses that image.
 - For manual builds, apply `nix/cursor-white.patch` to wlroots before building Umbriel. With stock wlroots, Umbriel uses a software cursor for non-default PQ reference white. A non-neutral HDR white point also requires software composition.
