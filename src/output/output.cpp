@@ -242,9 +242,9 @@ namespace umbriel {
       std::abort();
     }
     wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, configuredDirectScanoutEnabled());
-    wlr_scene_output_set_buffer_pacing(m_sceneOutput, [](wlr_scene_output* scene, wlr_scene_buffer* buffer) {
+    wlr_scene_output_set_node_pacing(m_sceneOutput, [](wlr_scene_output* scene, wlr_scene_node* node) {
       auto* output = static_cast<Output*>(scene->output->data);
-      return output && output->deferPassiveLayerFrame(buffer);
+      return output && output->deferPassiveLayerFrame(node);
     });
     // Before the first commit: effectCapturePending() reads it.
     m_zoom = std::make_unique<OutputZoom>(*this);
@@ -1786,23 +1786,35 @@ namespace umbriel {
         && !m_server->outputCaptured(m_output);
   }
 
-  bool Output::deferPassiveLayerFrame(wlr_scene_buffer* buffer) {
-    if (!vrrPacingEnabled(m_output)) {
-      return false;
-    }
-    auto* scene = wlr_scene_surface_try_from_buffer(buffer);
-    auto* root = scene ? wlr_surface_get_root_surface(scene->surface) : nullptr;
-    auto* layer = root ? wlr_layer_surface_v1_try_from_wlr_surface(root) : nullptr;
-    return layer && root->mapped && layer->output == m_output
+  bool Output::canPaceLayer(const wlr_layer_surface_v1* layer) const {
+    return layer
+        && layer->output == m_output
+        && layer->current.exclusive_zone <= 0
         && (layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY
             || layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
         && layer->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE
-        && paceWithFullscreenGame() && canDeferUpdate() && armPacingTimer();
+        && paceWithFullscreenGame()
+        && canDeferUpdate();
   }
 
-  bool Output::beginCursorMove() {
-    return canDeferUpdate() && wlr_scene_output_begin_cursor_move(m_sceneOutput);
+  bool Output::deferPassiveLayerFrame(wlr_scene_node* node) {
+    if (!vrrPacingEnabled(m_output)) {
+      return false;
+    }
+    for (; node->parent; node = &node->parent->node) {
+      if (node->parent == layerTree(ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY)
+          || node->parent == layerTree(ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)) {
+        auto* owner = sceneNodeFrom(node->data);
+        return owner
+            && owner->kind == SceneNodeKind::LayerSurface
+            && canPaceLayer(static_cast<LayerSurface*>(owner)->layerSurface())
+            && armPacingTimer();
+      }
+    }
+    return false;
   }
+
+  bool Output::beginCursorMove() { return canDeferUpdate() && wlr_scene_output_begin_cursor_move(m_sceneOutput); }
 
   void Output::endCursorMove() {
     if (wlr_scene_output_end_cursor_move(m_sceneOutput) && !armPacingTimer()) {
@@ -1884,6 +1896,9 @@ namespace umbriel {
   }
 
   Output::~Output() {
+    if (m_layerArrangeIdle) {
+      wl_event_source_remove(m_layerArrangeIdle);
+    }
     if (m_pacingTimer != nullptr) {
       wl_event_source_remove(m_pacingTimer);
     }
@@ -1994,7 +2009,33 @@ namespace umbriel {
     }
   }
 
+  void Output::requestLayerArrange(const wlr_layer_surface_v1* layer) {
+    if (!canPaceLayer(layer)) {
+      markDirty(Dirty::LayerArrange);
+      return;
+    }
+    if (m_layerArrangeIdle || has(m_dirty, Dirty::LayerArrange)) {
+      return;
+    }
+    m_layerArrangeIdle = wl_event_loop_add_idle(
+        wl_display_get_event_loop(m_server->display()),
+        [](void* data) {
+          auto* output = static_cast<Output*>(data);
+          output->m_layerArrangeIdle = nullptr;
+          output->arrangeLayers();
+        },
+        this
+    );
+    if (!m_layerArrangeIdle) {
+      markDirty(Dirty::LayerArrange);
+    }
+  }
+
   void Output::arrangeLayers() {
+    if (m_layerArrangeIdle) {
+      wl_event_source_remove(m_layerArrangeIdle);
+      m_layerArrangeIdle = nullptr;
+    }
     wlr_box outputArea{};
     wlr_output_effective_resolution(m_output, &outputArea.width, &outputArea.height);
     if (outputArea.width <= 0 || outputArea.height <= 0) {
@@ -2060,10 +2101,6 @@ namespace umbriel {
     m_arrangedLayoutX = m_sceneOutput->x;
     m_arrangedLayoutY = m_sceneOutput->y;
 
-    if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
-      scratchpad->refreshOutputGeometry(this);
-    }
-
     // Layer geometry and the usable area settle here.
     m_server->scheduleIpcLayersEvent();
     m_server->scheduleIpcOutputsEvent();
@@ -2076,6 +2113,9 @@ namespace umbriel {
         || layoutUsableArea.width != arranged.width
         || layoutUsableArea.height != arranged.height) {
       m_arrangedUsableArea = layoutUsableArea;
+      if (ScratchpadManager* scratchpad = m_server->scratchpadManager()) {
+        scratchpad->refreshOutputGeometry(this);
+      }
       markDirty(Dirty::QuitConfirm);
       kLog.debug(
           "{} usable={}x{}+{}+{}", m_output->name, layoutUsableArea.width, layoutUsableArea.height, layoutUsableArea.x,
@@ -2121,7 +2161,7 @@ namespace umbriel {
     }
   }
 
-  void Output::markBlurBackgroundDirty(wlr_scene_buffer* source) {
+  void Output::markBlurBackgroundDirty(wlr_scene_node* source) {
     if (m_optimizedBlur != nullptr && !m_optimizedBlur->dirty) {
       wlr_scene_optimized_blur_mark_dirty_from(m_optimizedBlur, source);
     }
@@ -2149,9 +2189,7 @@ namespace umbriel {
   void Output::onBackgroundUpdate(wl_listener* listener, void* data) {
     Output* self;
     self = wl_container_of(listener, self, m_backgroundUpdate);
-    auto* node = static_cast<wlr_scene_node*>(data);
-    auto* source = node->type == WLR_SCENE_NODE_BUFFER ? wlr_scene_buffer_from_node(node) : nullptr;
-    self->markBlurBackgroundDirty(source && source->buffer ? source : nullptr);
+    self->markBlurBackgroundDirty(static_cast<wlr_scene_node*>(data));
   }
 
   void Output::onBackgroundPopupUpdate(wl_listener* listener, void* /*data*/) {

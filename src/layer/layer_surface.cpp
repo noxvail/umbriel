@@ -492,6 +492,15 @@ namespace umbriel {
     self->handleNewPopup(data);
   }
 
+  void LayerSurface::updateMappedGeometry() {
+    if (Output* out = output()) {
+      out->requestLayerArrange(m_layerSurface);
+      if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
+        out->markBlurBackgroundDirty(&m_scene->tree->node);
+      }
+    }
+  }
+
   void LayerSurface::handleMap() {
     // Reloads skip unmapped surfaces, and the layer can change before the first commit.
     m_rule = resolveLayerRules(
@@ -502,12 +511,7 @@ namespace umbriel {
     syncPopupTree();
     m_server->scheduleIpcLayersEvent();
     m_server->updateIdleInhibit();
-    if (Output* out = output()) {
-      out->markDirty(Dirty::LayerArrange);
-      if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
-        out->markBlurBackgroundDirty();
-      }
-    }
+    updateMappedGeometry();
     // Protocol requires focus for exclusive. On-demand layers also take it as they map: launchers,
     // quick terminals and panels expect the keyboard right away.
     // A click or a focus action moves focus off them again, unlike an exclusive layer.
@@ -547,12 +551,7 @@ namespace umbriel {
     m_fade.snap(1.0);
     // Avoid sending configures while unmapping (wrong serial / client abort).
     m_arrangingOut = true;
-    if (Output* out = output()) {
-      out->markDirty(Dirty::LayerArrange);
-      if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
-        out->markBlurBackgroundDirty();
-      }
-    }
+    updateMappedGeometry();
     m_arrangingOut = false;
     notifyDesktopStack();
     if (hadFocus) {
@@ -575,7 +574,6 @@ namespace umbriel {
     if (m_layerSurface->initial_commit) {
       if (Output* out = output()) {
         out->arrangeLayers();
-        out->markDirty(Dirty::LayerArrange);
       }
       return;
     }
@@ -602,7 +600,7 @@ namespace umbriel {
 
     if (m_layerSurface->current.committed != 0) {
       if (Output* out = output()) {
-        out->markDirty(Dirty::LayerArrange);
+        out->requestLayerArrange(m_layerSurface);
       }
     }
   }
@@ -629,8 +627,10 @@ namespace umbriel {
     if (m_layerSurface != nullptr) {
       m_layerSurface->data = nullptr;
     }
-    // removeLayerSurface deletes this. Arrange after erase, never via this->m_server.
-    server->removeLayerSurface(this, wlrOutput);
+    if (Output* out = output()) {
+      out->requestLayerArrange(m_layerSurface);
+    }
+    server->removeLayerSurface(this);
   }
 
   void LayerSurface::handleNewPopup(void* data) {

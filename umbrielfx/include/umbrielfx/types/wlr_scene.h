@@ -447,8 +447,8 @@ struct wlr_scene_output {
     bool pacing_cursor_move;
     bool cursor_move_pending;
     pixman_box32_t cursor_destination;
-    bool buffer_frame_pending;
-    bool (*defer_buffer_frame)(struct wlr_scene_output*, struct wlr_scene_buffer*);
+    bool node_frame_pending;
+    bool (*defer_node_frame)(struct wlr_scene_output*, struct wlr_scene_node*);
   } WLR_PRIVATE;
 };
 
@@ -1014,7 +1014,7 @@ void wlr_scene_optimized_blur_set_size(struct wlr_scene_optimized_blur* blur_nod
  */
 void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_node);
 void wlr_scene_optimized_blur_mark_dirty_from(
-    struct wlr_scene_optimized_blur* blur_node, struct wlr_scene_buffer* source
+    struct wlr_scene_optimized_blur* blur_node, struct wlr_scene_node* source
 );
 
 /**
@@ -1293,8 +1293,8 @@ struct wlr_scene_output_state_options {
  * is needed and an output commit can be skipped for the current frame.
  */
 bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output);
-void wlr_scene_output_set_buffer_pacing(
-    struct wlr_scene_output* scene_output, bool (*defer)(struct wlr_scene_output*, struct wlr_scene_buffer*)
+void wlr_scene_output_set_node_pacing(
+    struct wlr_scene_output* scene_output, bool (*defer)(struct wlr_scene_output*, struct wlr_scene_node*)
 );
 bool wlr_scene_output_begin_cursor_move(struct wlr_scene_output* scene_output);
 bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output);

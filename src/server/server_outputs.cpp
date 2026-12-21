@@ -134,12 +134,6 @@ namespace umbriel {
     return false;
   }
 
-  void Server::arrangeLayers(wlr_output* output) {
-    if (Output* out = outputFromWlr(output)) {
-      out->markDirty(Dirty::LayerArrange);
-    }
-  }
-
   void Server::refreshSurfaceScales() {
     for (const auto& view : m_registry.all()) {
       view->notifyOutputScale();

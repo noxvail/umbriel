@@ -40,7 +40,7 @@ void output_to_buffer_coords(pixman_region32_t* damage, struct wlr_output* outpu
 
 void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage);
 
-bool scene_output_defer_buffer_frame(struct wlr_scene_output* scene_output, struct wlr_scene_buffer* buffer);
+bool scene_output_defer_node_frame(struct wlr_scene_output* scene_output, struct wlr_scene_node* node);
 
 void scene_output_damage_whole(struct wlr_scene_output* scene_output);
 

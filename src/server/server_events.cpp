@@ -994,11 +994,10 @@ namespace umbriel {
     }
   }
 
-  void Server::removeLayerSurface(LayerSurface* layerSurface, wlr_output* output) {
+  void Server::removeLayerSurface(LayerSurface* layerSurface) {
     std::erase_if(m_layerSurfaces, [layerSurface](const std::unique_ptr<LayerSurface>& entry) {
       return entry.get() == layerSurface;
     });
-    arrangeLayers(output);
     scheduleIpcLayersEvent();
   }
 

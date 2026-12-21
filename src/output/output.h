@@ -28,7 +28,8 @@ struct wlr_output_head_v1_state;
 struct wlr_buffer;
 struct wlr_output_layout_output;
 struct wlr_scene_rect;
-struct wlr_scene_buffer;
+struct wlr_scene_node;
+struct wlr_layer_surface_v1;
 struct wlr_scene_output;
 struct wlr_scene_optimized_blur;
 struct wlr_scene_tree;
@@ -91,6 +92,7 @@ namespace umbriel {
     bool fullscreenAboveTopLayer() const { return m_fullscreenAboveTopLayer; }
 
     void arrangeLayers();
+    void requestLayerArrange(const wlr_layer_surface_v1* layer);
     // Record that something on this output became stale; flushed at the top of the next frame. Schedules that frame, so
     // recording is always enough on its own: marking work that nothing then asks for would simply never happen.
     void markDirty(Dirty what);
@@ -231,7 +233,7 @@ namespace umbriel {
     // or output membership changes.
     void updateHdr();
     void forgetHdrView(const View* view);
-    void markBlurBackgroundDirty(wlr_scene_buffer* source = nullptr);
+    void markBlurBackgroundDirty(wlr_scene_node* source = nullptr);
     bool shouldDeferScratchRetirement() const;
     void scheduleScratchRetirement();
     void scheduleFullFrame();
@@ -260,7 +262,8 @@ namespace umbriel {
     static void onDestroy(wl_listener* listener, void* data);
     static int onPacingTimer(void* data);
     bool canDeferUpdate() const;
-    bool deferPassiveLayerFrame(wlr_scene_buffer* buffer);
+    bool canPaceLayer(const wlr_layer_surface_v1* layer) const;
+    bool deferPassiveLayerFrame(wlr_scene_node* node);
     bool armPacingTimer();
     void cancelPacingTimer();
     static int onFrameRetryTimer(void* data);
@@ -387,6 +390,7 @@ namespace umbriel {
     bool acceptTimingSample(uint64_t timestamp);
     bool m_appliedConfiguredScale = false;
     uint64_t m_lastPacingPresentNs = 0;
+    wl_event_source* m_layerArrangeIdle = nullptr;
     wl_event_source* m_pacingTimer = nullptr;
     bool m_pacingArmed = false;
     wl_event_source* m_frameRetryTimer = nullptr;

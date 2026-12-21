@@ -400,7 +400,6 @@ namespace umbriel {
     void armModifierTap(const void* source, uint32_t keycode, std::span<const uint32_t> keysyms, uint32_t modifiers);
     // Other input cancels modifier-only binds; explicit release bindings stay armed.
     void cancelModifierTap() { m_pendingReleases.cancelForInput(); }
-    void arrangeLayers(wlr_output* output);
     // Re-send every surface's output scale (views, layer surfaces, popups). Run after anything that changes an output's
     // scale or moves surfaces between outputs outside setWorkspace; the notifies dedup, so extra calls are cheap.
     void refreshSurfaceScales();
@@ -468,7 +467,7 @@ namespace umbriel {
     void reassignOutputViews(Output* source, Output* destination);
     void scheduleDisplacedViewRestore();
     void removeView(View* view);
-    void removeLayerSurface(LayerSurface* layerSurface, wlr_output* output);
+    void removeLayerSurface(LayerSurface* layerSurface);
     void removeSessionLock(SessionLock* lock);
     void activateSessionLock(SessionLock* lock);
     void unlockSession();
