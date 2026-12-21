@@ -195,5 +195,8 @@ void wlr_scene_optimized_blur_set_size(struct wlr_scene_optimized_blur* blur_nod
  * wallpaper.
  */
 void wlr_scene_optimized_blur_mark_dirty(struct wlr_scene_optimized_blur* blur_node);
+void wlr_scene_optimized_blur_mark_dirty_from(
+    struct wlr_scene_optimized_blur* blur_node, struct wlr_scene_node* source
+);
 
 #endif

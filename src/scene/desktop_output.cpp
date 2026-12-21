@@ -87,10 +87,10 @@ namespace umbriel {
     watchUpdates(*m_output, *m_layerPopupTrees[ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND], m_backgroundPopupUpdate);
   }
 
-  void DesktopOutput::onBackgroundUpdate(wl_listener* listener, void* /*data*/) {
+  void DesktopOutput::onBackgroundUpdate(wl_listener* listener, void* data) {
     DesktopOutput* self;
     self = wl_container_of(listener, self, m_backgroundUpdate);
-    self->markBlurBackgroundDirty();
+    self->markBlurBackgroundDirty(static_cast<wlr_scene_node*>(data));
   }
 
   void DesktopOutput::onBackgroundPopupUpdate(wl_listener* listener, void* /*data*/) {
@@ -251,9 +251,9 @@ namespace umbriel {
     }
   }
 
-  void DesktopOutput::markBlurBackgroundDirty() {
+  void DesktopOutput::markBlurBackgroundDirty(wlr_scene_node* source) {
     if (m_optimizedBlur != nullptr && !m_optimizedBlur->dirty) {
-      wlr_scene_optimized_blur_mark_dirty(m_optimizedBlur);
+      wlr_scene_optimized_blur_mark_dirty_from(m_optimizedBlur, source);
     }
   }
 

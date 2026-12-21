@@ -17,6 +17,7 @@ extern "C" {
 
 struct wlr_output;
 struct wlr_scene;
+struct wlr_scene_node;
 struct wlr_scene_optimized_blur;
 struct wlr_scene_output;
 struct wlr_scene_tree;
@@ -92,7 +93,7 @@ namespace umbriel {
     void markDirty(Dirty what);
     // Takes what markDirty recorded.
     Dirty takeDirty();
-    void markBlurBackgroundDirty();
+    void markBlurBackgroundDirty(wlr_scene_node* source = nullptr);
     void scheduleFullFrame() { m_hooks.fullFrame(); }
     // Configures every layer surface and derives the usable area, without waiting for the next frame.
     void arrangeLayers() { m_hooks.arrangeLayers(); }

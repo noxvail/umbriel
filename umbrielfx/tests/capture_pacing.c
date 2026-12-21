@@ -1,6 +1,8 @@
 // Exercise the real scene-surface listeners with two scenes sharing a surface.
 // No renderer or running desktop is required.
 #undef NDEBUG
+#include "umbrielfx/types/scene/blur.h"
+#include "umbrielfx/types/scene/clip.h"
 #include "umbrielfx/types/scene/input.h"
 #include "umbrielfx/types/scene/output.h"
 #include "umbrielfx/types/scene/update.h"
@@ -131,6 +133,52 @@ static bool defer_overlay(struct wlr_scene_output* scene, struct wlr_scene_node*
 
 static void destroy_buffer(struct wlr_buffer* buffer) { (void)buffer; }
 
+static void check_overlay_blur(struct wlr_scene_output* scene) {
+  struct wlr_scene_blur* blur = wlr_scene_blur_create(&scene->scene->tree, 32, 32);
+  assert(blur);
+  pixman_region32_t clip;
+  pixman_region32_init_rect(&clip, 0, 0, 12, 12);
+  scene->output->needs_frame = false;
+  CHECK(wlr_scene_node_set_clip_region(&blur->node, &clip));
+  CHECK(wlr_scene_output_needs_frame(scene));
+
+  wlr_scene_blur_set_transparency_mask_source(blur, overlay);
+  scene->output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  for (int i = 0; i < 3; ++i) {
+    pixman_region32_translate(&clip, 4, 0);
+    CHECK(wlr_scene_node_set_clip_region(&blur->node, &clip));
+    const struct wlr_box source = {.width = 32, .height = 32};
+    CHECK(wlr_scene_blur_set_region(blur, &clip, &source));
+    CHECK(!wlr_scene_output_needs_frame(scene));
+  }
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 2, 2, NULL));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 22, 2, NULL));
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+
+  scene->output->needs_frame = false;
+  wlr_scene_node_set_enabled(&blur->node, false);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  pixman_region32_fini(&clip);
+  wlr_scene_node_destroy(&blur->node);
+}
+
+static void check_backdrop_pacing(struct wlr_scene_output* scene) {
+  struct wlr_scene_optimized_blur* marker = wlr_scene_optimized_blur_create(&scene->scene->tree, 64, 64);
+  assert(marker);
+  scene->output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  wlr_scene_optimized_blur_mark_dirty_from(marker, &overlay->node);
+  CHECK(marker->dirty);
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 40, 40, NULL));
+  wlr_scene_optimized_blur_mark_dirty(marker);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  wlr_scene_output_flush_paced_updates(scene);
+  wlr_scene_node_destroy(&marker->node);
+}
+
 static void check_layer_lifecycle(struct wlr_scene_output* scene) {
   layer = wlr_scene_tree_create(&scene->scene->tree);
   assert(layer);
@@ -188,6 +236,8 @@ check_buffer_pacing(struct wlr_scene_output* scene, struct wlr_scene_surface* re
   wlr_buffer_init(&pixels, &impl, 32, 32);
   overlay = wlr_scene_buffer_create(&scene->scene->tree, &pixels);
   assert(overlay);
+  check_overlay_blur(scene);
+  check_backdrop_pacing(scene);
   output->needs_frame = false;
   pixman_region32_clear(&scene->pending_commit_damage);
   wlr_scene_buffer_set_buffer(overlay, &pixels);

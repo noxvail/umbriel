@@ -43,6 +43,8 @@ float get_luminance_multiplier(const struct wlr_color_luminances* src_lum, const
 // A committed buffer acknowledges its damage, or all pending damage when it carries none.
 void scene_output_acknowledge_damage(struct wlr_scene_output* scene_output, const struct wlr_output_state* state);
 void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage);
+// Pace with the owner, but invalidate cached blur from the node that actually changed.
+void scene_node_update_from(struct wlr_scene_node* node, struct wlr_scene_node* owner);
 
 bool node_belongs_to(struct wlr_scene_node* node, const struct wlr_scene_node* ancestor);
 

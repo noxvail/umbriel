@@ -532,7 +532,8 @@ bool scene_output_defer_node_frame(struct wlr_scene_output* scene_output, struct
   return true;
 }
 
-void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
+static void
+damage_from_node(struct wlr_scene_output* scene_output, const pixman_region32_t* damage, struct wlr_scene_node* owner) {
   struct wlr_output* output = scene_output->output;
 
   pixman_region32_t clipped;
@@ -542,13 +543,17 @@ void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_reg
   if (!pixman_region32_empty(&clipped)) {
     if (scene_output->pacing_cursor_move) {
       scene_output->cursor_move_pending = true;
-    } else if (!scene_output_defer_node_frame(scene_output, scene_output->scene->damage_source)) {
+    } else if (!scene_output_defer_node_frame(scene_output, owner)) {
       wlr_output_schedule_frame(scene_output->output);
     }
     accumulate_damage(scene_output, &clipped);
   }
 
   pixman_region32_fini(&clipped);
+}
+
+void scene_output_damage(struct wlr_scene_output* scene_output, const pixman_region32_t* damage) {
+  damage_from_node(scene_output, damage, NULL);
 }
 
 void scene_output_damage_whole(struct wlr_scene_output* scene_output) {
@@ -560,7 +565,7 @@ void scene_output_damage_whole(struct wlr_scene_output* scene_output) {
   pixman_region32_fini(&damage);
 }
 
-void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* damage) {
+static void damage_outputs(struct wlr_scene* scene, const pixman_region32_t* damage, struct wlr_scene_node* owner) {
   if (pixman_region32_empty(damage)) {
     return;
   }
@@ -573,17 +578,23 @@ void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* dama
     pixman_region32_translate(&output_damage, -scene_output->x, -scene_output->y);
     scale_region(&output_damage, scene_output->output->scale, true);
     output_to_buffer_coords(&output_damage, scene_output->output);
-    scene_output_damage(scene_output, &output_damage);
+    damage_from_node(scene_output, &output_damage, owner);
     pixman_region32_fini(&output_damage);
   }
 }
 
+void scene_damage_outputs(struct wlr_scene* scene, const pixman_region32_t* damage) {
+  damage_outputs(scene, damage, NULL);
+}
+
 // Damages the outputs for a change of `source` alone; see wlr_scene.damage_source.
-static void
-scene_damage_outputs_from(struct wlr_scene* scene, const pixman_region32_t* damage, struct wlr_scene_node* source) {
+static void scene_damage_outputs_from(
+    struct wlr_scene* scene, const pixman_region32_t* damage, struct wlr_scene_node* source,
+    struct wlr_scene_node* owner
+) {
   struct wlr_scene_node* previous = scene->damage_source;
   scene->damage_source = source;
-  scene_damage_outputs(scene, damage);
+  damage_outputs(scene, damage, owner);
   scene->damage_source = previous;
 }
 
@@ -967,7 +978,7 @@ scene_node_cleanup_when_disabled(struct wlr_scene_node* node, bool xwayland_rest
  * when disabling the node. Note that reparenting the node could lead to the node
  * being reparented to a disabled super tree.
  */
-void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) {
+static void update_node(struct wlr_scene_node* node, pixman_region32_t* damage, struct wlr_scene_node* owner) {
   scene_node_note_update(node);
   struct wlr_scene* scene = scene_node_get_root(node);
   struct scene_effects* effects = NULL;
@@ -992,7 +1003,7 @@ void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) {
         scene_batch_update(scene, damage, damage);
       } else {
         scene_update_region(scene, damage);
-        scene_damage_outputs_from(scene, damage, node);
+        scene_damage_outputs_from(scene, damage, node, owner);
       }
       pixman_region32_fini(damage);
     }
@@ -1038,8 +1049,14 @@ void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) {
   pixman_region32_fini(&update_region);
 
   scene_node_visibility(node, damage);
-  scene_damage_outputs_from(scene, damage, node);
+  scene_damage_outputs_from(scene, damage, node, owner);
   pixman_region32_fini(damage);
+}
+
+void scene_node_update(struct wlr_scene_node* node, pixman_region32_t* damage) { update_node(node, damage, node); }
+
+void scene_node_update_from(struct wlr_scene_node* node, struct wlr_scene_node* owner) {
+  update_node(node, NULL, owner);
 }
 
 struct wlr_scene_rect*
@@ -1254,7 +1271,8 @@ void wlr_scene_buffer_set_buffer_with_options(
     if (options->damage == NULL || pixman_region32_not_empty(options->damage)) {
       scene_node_note_update(&scene_buffer->node);
       scene_damage_outputs_from(
-          scene_node_get_root(&scene_buffer->node), &scene_buffer->node.visible, &scene_buffer->node
+          scene_node_get_root(&scene_buffer->node), &scene_buffer->node.visible, &scene_buffer->node,
+          &scene_buffer->node
       );
     }
     return;
@@ -1339,7 +1357,7 @@ void wlr_scene_buffer_set_buffer_with_options(
         (int)round((ly - scene_output->y) * output_scale)
     );
     output_to_buffer_coords(&output_damage, scene_output->output);
-    scene_output_damage(scene_output, &output_damage);
+    damage_from_node(scene_output, &output_damage, &scene_buffer->node);
     pixman_region32_fini(&output_damage);
   }
   scene->damage_source = previous_source;

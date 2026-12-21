@@ -162,6 +162,13 @@ void wlr_scene_tree_set_clip(struct wlr_scene_tree* tree, const struct wlr_box* 
   scene_node_update(&tree->node, NULL);
 }
 
+static void update_clip(struct wlr_scene_node* node) {
+  struct wlr_scene_buffer* source = node->type == WLR_SCENE_NODE_BLUR
+      ? wlr_scene_blur_get_transparency_mask_source(wlr_scene_blur_from_node(node))
+      : NULL;
+  scene_node_update_from(node, source ? &source->node : node);
+}
+
 bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_region32_t* region) {
   struct scene_node_clip* clip = scene_node_clip_try_get(node);
   if (region == NULL) {
@@ -218,7 +225,7 @@ bool wlr_scene_node_set_clip_region(struct wlr_scene_node* node, const pixman_re
     }
     pixman_region32_fini(&previous);
   }
-  scene_node_update(node, NULL);
+  update_clip(node);
   return true;
 }
 
@@ -328,7 +335,7 @@ bool wlr_scene_blur_set_region(
     region->region = copy;
     region->source = *source;
   }
-  scene_node_update(&blur->node, NULL);
+  update_clip(&blur->node);
   return true;
 }
 
