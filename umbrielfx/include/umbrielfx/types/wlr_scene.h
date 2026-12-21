@@ -442,6 +442,7 @@ struct wlr_scene_output {
     bool hdr_white_point_cursor_locked;
     struct wl_listener output_destroy;
     bool capture_exclusion_active;
+    bool blur_backdrop_exposed;
     bool pacing_cursor_move;
     bool cursor_move_pending;
     pixman_box32_t cursor_destination;

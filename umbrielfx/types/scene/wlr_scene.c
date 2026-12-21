@@ -893,6 +893,22 @@ static void restack_xwayland_surface(struct wlr_scene_node* node, struct wlr_box
 }
 #endif
 
+static void expose_blur_backdrop(struct scene_update_data* data) {
+  pixman_region32_copy(data->visible, data->update_region);
+  struct wlr_scene_output* output;
+  wl_list_for_each(output, data->outputs, link) {
+    if (output->blur_backdrop_exposed) {
+      continue;
+    }
+    int width, height;
+    wlr_output_effective_resolution(output->output, &width, &height);
+    const pixman_box32_t bounds = {output->x, output->y, output->x + width, output->y + height};
+    if (pixman_region32_contains_rectangle(data->update_region, &bounds) != PIXMAN_REGION_OUT) {
+      output->blur_backdrop_exposed = true;
+    }
+  }
+}
+
 static bool scene_node_update_iterator(
     struct wlr_scene_node* node, int lx, int ly, const pixman_region32_t* acc_clip, void* _data
 ) {
@@ -901,11 +917,7 @@ static bool scene_node_update_iterator(
   if (node->type == WLR_SCENE_NODE_OPTIMIZED_BLUR) {
     struct wlr_scene_optimized_blur* scene_blur = wlr_scene_optimized_blur_from_node(node);
     if (scene_blur->dirty && data->seen_optimized_blur_consumer) {
-      // Restore the visible region back to default, without any opaque
-      // regions. This ensures that all nodes below are fully re-rendered
-      // and not culled by above nodes.
-      pixman_region32_clear(data->visible);
-      pixman_region32_copy(data->visible, data->update_region);
+      expose_blur_backdrop(data);
     }
   }
 
@@ -3842,15 +3854,22 @@ static bool scene_output_build_state(
     if (!wlr_box_intersection(&rebuild_box, &rebuild_box, &render_data.logical)) {
       rebuild_box = render_data.logical;
     }
+  }
+  const bool restore_occlusion = scene_output->blur_backdrop_exposed && !blur_usage.has_optimized_consumer;
+  if (rebuild_optimized_blur || restore_occlusion) {
+    if (restore_occlusion) {
+      scene_output->blur_backdrop_exposed = false;
+    }
+    const struct wlr_box box = restore_occlusion ? render_data.logical : rebuild_box;
     pixman_region32_t logical_region;
-    pixman_region32_init_rect(&logical_region, rebuild_box.x, rebuild_box.y, rebuild_box.width, rebuild_box.height);
+    pixman_region32_init_rect(&logical_region, box.x, box.y, box.width, box.height);
     scene_update_region(scene_output->scene, &logical_region);
     pixman_region32_fini(&logical_region);
 
     rebuild_render_list(&scene_output->scene->tree.node, &list_walk_box, &list_con, &render_data);
     list_data = render_data.entries;
     list_len = render_data.entry_count;
-    blur_usage.has_dirty_optimized_marker = true;
+    blur_usage = scene_entries_classify_blur(scene_output->scene, effects, list_data, list_len);
   }
   render_data.has_optimized_blur_consumer = blur_usage.has_optimized_consumer;
 

@@ -1484,6 +1484,66 @@ static bool test_effect_bounds(struct fixture* fixture) {
   return ok;
 }
 
+static bool render_blur_frame(
+    struct fixture* fixture, struct wlr_scene_output* output, struct wlr_swapchain* swapchain, bool expect_backdrop
+) {
+  struct wlr_output_state state;
+  struct wlr_buffer* frame = render_frame(output, swapchain, &state);
+  bool ok = check(frame != NULL, "optimized blur frame renders");
+  if (frame != NULL) {
+    if (expect_backdrop) {
+      uint8_t pixel[4];
+      ok &= fixture_read_pixel(fixture, frame, 10, 10, pixel)
+          && check(pixel[0] > 200, "remaining overlay samples the white wallpaper");
+    }
+    wlr_buffer_unlock(frame);
+  }
+  wlr_output_state_finish(&state);
+  return ok;
+}
+
+static bool test_optimized_blur_visibility(struct fixture* fixture) {
+  struct wlr_scene* scene = wlr_scene_create();
+  struct wlr_scene_output* output = wlr_scene_output_create(scene, fixture->output);
+  struct wlr_swapchain* swapchain = create_swapchain(fixture);
+  wlr_scene_set_blur_data(scene, 1, 1, 0, 1, 1, 1);
+  const float white[] = {1, 1, 1, 1};
+  const float black[] = {0, 0, 0, 1};
+  struct wlr_scene_rect* wallpaper = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, white);
+  struct wlr_scene_optimized_blur* marker = wlr_scene_optimized_blur_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT);
+  struct wlr_scene_rect* cover = wlr_scene_rect_create(&scene->tree, TEST_WIDTH, TEST_HEIGHT, black);
+  bool ok = check(pixman_region32_empty(&wallpaper->node.visible), "fullscreen hides the wallpaper");
+  struct wlr_scene_blur* first = wlr_scene_blur_create(&scene->tree, 4, 4);
+  struct wlr_scene_blur* second = wlr_scene_blur_create(&scene->tree, 4, 4);
+  wlr_scene_node_set_position(&second->node, 8, 8);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(first, true);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(second, true);
+  wlr_scene_optimized_blur_mark_dirty(marker);
+
+  ok &= render_blur_frame(fixture, output, swapchain, true);
+  wlr_scene_node_destroy(&first->node);
+  ok &= render_blur_frame(fixture, output, swapchain, true);
+  wlr_scene_node_destroy(&second->node);
+  ok &= render_blur_frame(fixture, output, swapchain, false);
+  ok &= check(pixman_region32_empty(&wallpaper->node.visible), "last overlay restores wallpaper occlusion");
+
+  struct wlr_scene_blur* brief = wlr_scene_blur_create(&scene->tree, 4, 4);
+  wlr_scene_blur_set_should_only_blur_bottom_layer(brief, true);
+  wlr_scene_optimized_blur_mark_dirty(marker);
+  wlr_scene_node_destroy(&brief->node);
+  ok &= render_blur_frame(fixture, output, swapchain, false);
+  ok &= check(pixman_region32_empty(&wallpaper->node.visible), "unrendered overlay leaves no visible wallpaper");
+  wlr_scene_rect_set_size(cover, TEST_WIDTH - 1, TEST_HEIGHT);
+  ok &= check(
+      pixman_region32_contains_point(&wallpaper->node.visible, TEST_WIDTH - 1, 0, NULL)
+          && !pixman_region32_contains_point(&wallpaper->node.visible, 0, 0, NULL),
+      "only the uncovered edge is visible"
+  );
+  wlr_swapchain_destroy(swapchain);
+  wlr_scene_node_destroy(&scene->tree.node);
+  return ok;
+}
+
 // At fractional scales a blur node's visible region grows by a physical
 // pixel; the blur composite still paints only the node box.
 static bool test_blur_bounds(struct fixture* fixture) {
@@ -3779,6 +3839,8 @@ int main(int argc, char* argv[]) {
     ok = test_move_margin_damage(&fixture);
   } else if (strcmp(argv[1], "offscreen-margin") == 0) {
     ok = test_offscreen_margin(&fixture);
+  } else if (strcmp(argv[1], "optimized-blur-visibility") == 0) {
+    ok = test_optimized_blur_visibility(&fixture);
   } else if (strcmp(argv[1], "blur-bounds") == 0) {
     ok = test_blur_bounds(&fixture);
   } else if (strcmp(argv[1], "border-geometry") == 0) {
