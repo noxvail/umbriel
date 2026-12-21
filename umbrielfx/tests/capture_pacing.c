@@ -165,6 +165,8 @@ static void check_buffer_pacing(struct wlr_scene_output* scene, struct wlr_scene
   request_frame(real->surface, client);
   wl_signal_emit_mutable(&real->surface->events.commit, real->surface);
   CHECK(!wlr_scene_output_needs_frame(scene));
+  frame(real, scene);
+  CHECK(callbacks == before);
   wlr_scene_output_flush_paced_updates(scene);
   CHECK(wlr_scene_output_needs_frame(scene));
   frame(real, scene);

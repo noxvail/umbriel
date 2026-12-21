@@ -193,6 +193,7 @@ struct wlr_scene_surface {
 
     struct wl_listener outputs_update;
     struct wl_listener output_sample;
+    bool frame_callback_deferred;
     struct wl_listener frame_done;
     struct wl_listener surface_destroy;
     struct wl_listener surface_commit;
