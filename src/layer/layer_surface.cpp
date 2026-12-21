@@ -608,6 +608,15 @@ namespace umbriel {
     self->handleNewPopup(data);
   }
 
+  void LayerSurface::updateMappedGeometry() {
+    if (DesktopOutput* out = output()) {
+      out->requestLayerArrange(passive());
+      if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
+        out->markBlurBackgroundDirty(&m_scene->tree->node);
+      }
+    }
+  }
+
   void LayerSurface::handleMap() {
     // Reloads skip unmapped surfaces, and the layer can change before the first commit.
     resolveRule(m_layerSurface->current.layer);
@@ -616,12 +625,7 @@ namespace umbriel {
     syncPopupTree();
     m_session.events.changed(StateEvent::Layers);
     m_owner.hooks().visibilityChanged();
-    if (DesktopOutput* out = output()) {
-      out->markDirty(Dirty::LayerArrange);
-      if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
-        out->markBlurBackgroundDirty();
-      }
-    }
+    updateMappedGeometry();
     // Protocol requires focus for exclusive. On-demand layers also take it as they map: launchers,
     // quick terminals and panels expect the keyboard right away.
     // A click or a focus action moves focus off them again, unlike an exclusive layer.
@@ -662,12 +666,7 @@ namespace umbriel {
     m_owner.hooks().visibilityChanged();
     updateBlur();
     m_fade.snap(1.0);
-    if (DesktopOutput* out = output()) {
-      out->markDirty(Dirty::LayerArrange);
-      if (m_layerSurface->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND) {
-        out->markBlurBackgroundDirty();
-      }
-    }
+    updateMappedGeometry();
     notifyDesktopStack();
     if (hadFocus) {
       m_owner.hooks().keyboardReleased();
@@ -724,7 +723,7 @@ namespace umbriel {
         | WLR_LAYER_SURFACE_V1_STATE_LAYER;
     if ((m_layerSurface->current.committed & kGeometryChanges) != 0) {
       if (DesktopOutput* out = output()) {
-        out->markDirty(Dirty::LayerArrange);
+        out->requestLayerArrange(passive());
       }
     } else if ((m_layerSurface->current.committed & WLR_LAYER_SURFACE_V1_STATE_KEYBOARD_INTERACTIVITY) != 0) {
       m_session.events.changed(StateEvent::Layers);

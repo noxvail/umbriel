@@ -86,7 +86,6 @@ namespace umbriel {
     m_material.reserve(output.layerTrees(), outputArea, usable);
 
     const bool usableAreaChanged = output.adoptArrangement(layerArea, outputArea, usable);
-    m_desktop.scratchpads.refreshOutputGeometry(&output);
 
     m_session.events.changed(StateEvent::Layers);
     // A workspace arrange is unanimated, so running it for a layer that reserves nothing (an OSD) would land an
@@ -94,6 +93,7 @@ namespace umbriel {
     if (!usableAreaChanged) {
       return;
     }
+    m_desktop.scratchpads.refreshOutputGeometry(&output);
     const wlr_box area = output.usableArea();
     m_session.events.changed(StateEvent::Outputs);
     output.markDirty(Dirty::QuitConfirm);

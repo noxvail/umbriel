@@ -40,9 +40,10 @@ namespace umbriel {
   }
 
   void LayerSurfaces::remove(const LayerSurface& surface, DesktopOutput* output) {
+    const bool passive = surface.passive();
     std::erase_if(m_surfaces, [&surface](const auto& entry) { return entry.get() == &surface; });
     if (output != nullptr) {
-      output->markDirty(Dirty::LayerArrange);
+      output->requestLayerArrange(passive);
     }
     m_session.events.changed(StateEvent::Layers);
   }

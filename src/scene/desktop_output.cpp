@@ -100,6 +100,7 @@ namespace umbriel {
   }
 
   void DesktopOutput::disconnect() {
+    cancelLayerArrangeIdle();
     m_desktopEnabled = false;
     if (m_output->data == this) {
       m_output->data = nullptr;
@@ -181,7 +182,48 @@ namespace umbriel {
     wlr_output_schedule_frame(m_output);
   }
 
-  Dirty DesktopOutput::takeDirty() { return std::exchange(m_dirty, Dirty::None); }
+  Dirty DesktopOutput::takeDirty() {
+    if (m_layerArrangeIdle != nullptr) {
+      m_dirty |= Dirty::LayerArrange;
+    }
+    return std::exchange(m_dirty, Dirty::None);
+  }
+
+  void DesktopOutput::cancelLayerArrangeIdle() {
+    if (m_layerArrangeIdle != nullptr) {
+      wl_event_source_remove(m_layerArrangeIdle);
+      m_layerArrangeIdle = nullptr;
+    }
+  }
+
+  void DesktopOutput::arrangeLayers() {
+    cancelLayerArrangeIdle();
+    m_hooks.arrangeLayers();
+  }
+
+  void DesktopOutput::requestLayerArrange(bool passive) {
+    if (!passive || !canPaceUpdate()) {
+      markDirty(Dirty::LayerArrange);
+      return;
+    }
+    if (m_layerArrangeIdle != nullptr || has(m_dirty, Dirty::LayerArrange)) {
+      return;
+    }
+    // Configure before the next game frame without asking for a flip just for layout.
+    m_dirty |= Dirty::ShellMaterial;
+    m_layerArrangeIdle = wl_event_loop_add_idle(
+        m_output->event_loop,
+        [](void* data) {
+          auto* output = static_cast<DesktopOutput*>(data);
+          output->m_layerArrangeIdle = nullptr;
+          output->arrangeLayers();
+        },
+        this
+    );
+    if (m_layerArrangeIdle == nullptr) {
+      markDirty(Dirty::LayerArrange);
+    }
+  }
 
   void DesktopOutput::placeTrees(const wlr_box& layerArea, const wlr_box& outputArea) {
     const int x = m_sceneOutput->x;

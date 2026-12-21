@@ -96,7 +96,8 @@ namespace umbriel {
     void markBlurBackgroundDirty(wlr_scene_node* source = nullptr);
     void scheduleFullFrame() { m_hooks.fullFrame(); }
     // Configures every layer surface and derives the usable area, without waiting for the next frame.
-    void arrangeLayers() { m_hooks.arrangeLayers(); }
+    void arrangeLayers();
+    void requestLayerArrange(bool passive);
     // Clips the trees to the output at its layout origin: the layers to `layerArea`, which rounds up at fractional
     // scales so that a full-output layer still covers the last physical row, and the window content to `outputArea`.
     // `usable` is output-local. Returns whether the usable area changed in layout coordinates.
@@ -147,6 +148,7 @@ namespace umbriel {
   private:
     static void onBackgroundUpdate(wl_listener* listener, void* data);
     static void onBackgroundPopupUpdate(wl_listener* listener, void* data);
+    void cancelLayerArrangeIdle();
     void placeTrees(const wlr_box& layerArea, const wlr_box& outputArea);
     void updateOptimizedBlur(const wlr_box& fullArea);
 
@@ -167,6 +169,7 @@ namespace umbriel {
     wlr_box m_arrangedUsableArea{};
     int m_arrangedLayoutX = 0;
     int m_arrangedLayoutY = 0;
+    wl_event_source* m_layerArrangeIdle = nullptr;
     Dirty m_dirty = Dirty::None;
     bool m_desktopEnabled = true;
     bool m_dpmsOff = false;

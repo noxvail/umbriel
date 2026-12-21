@@ -80,6 +80,7 @@ namespace umbriel {
     static void onSceneUpdate(wl_listener* listener, void* data);
     static void onSceneDestroy(wl_listener* listener, void* data);
 
+    void updateMappedGeometry();
     void handleMap();
     void handleUnmap();
     void handleCommit();
