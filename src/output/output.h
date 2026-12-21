@@ -231,7 +231,7 @@ namespace umbriel {
     // or output membership changes.
     void updateHdr();
     void forgetHdrView(const View* view);
-    void markBlurBackgroundDirty();
+    void markBlurBackgroundDirty(wlr_scene_buffer* source = nullptr);
     bool shouldDeferScratchRetirement() const;
     void scheduleScratchRetirement();
     void scheduleFullFrame();
@@ -260,7 +260,7 @@ namespace umbriel {
     static void onDestroy(wl_listener* listener, void* data);
     static int onPacingTimer(void* data);
     bool canDeferUpdate() const;
-    bool deferOverlayFrame(wlr_scene_buffer* buffer);
+    bool deferPassiveLayerFrame(wlr_scene_buffer* buffer);
     bool armPacingTimer();
     void cancelPacingTimer();
     static int onFrameRetryTimer(void* data);

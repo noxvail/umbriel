@@ -244,7 +244,7 @@ namespace umbriel {
     wlr_scene_output_set_direct_scanout_enabled(m_sceneOutput, configuredDirectScanoutEnabled());
     wlr_scene_output_set_buffer_pacing(m_sceneOutput, [](wlr_scene_output* scene, wlr_scene_buffer* buffer) {
       auto* output = static_cast<Output*>(scene->output->data);
-      return output && output->deferOverlayFrame(buffer);
+      return output && output->deferPassiveLayerFrame(buffer);
     });
     // Before the first commit: effectCapturePending() reads it.
     m_zoom = std::make_unique<OutputZoom>(*this);
@@ -1786,7 +1786,7 @@ namespace umbriel {
         && !m_server->outputCaptured(m_output);
   }
 
-  bool Output::deferOverlayFrame(wlr_scene_buffer* buffer) {
+  bool Output::deferPassiveLayerFrame(wlr_scene_buffer* buffer) {
     if (!vrrPacingEnabled(m_output)) {
       return false;
     }
@@ -1794,7 +1794,8 @@ namespace umbriel {
     auto* root = scene ? wlr_surface_get_root_surface(scene->surface) : nullptr;
     auto* layer = root ? wlr_layer_surface_v1_try_from_wlr_surface(root) : nullptr;
     return layer && root->mapped && layer->output == m_output
-        && layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY
+        && (layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY
+            || layer->current.layer == ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND)
         && layer->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE
         && paceWithFullscreenGame() && canDeferUpdate() && armPacingTimer();
   }
@@ -2120,9 +2121,9 @@ namespace umbriel {
     }
   }
 
-  void Output::markBlurBackgroundDirty() {
+  void Output::markBlurBackgroundDirty(wlr_scene_buffer* source) {
     if (m_optimizedBlur != nullptr && !m_optimizedBlur->dirty) {
-      wlr_scene_optimized_blur_mark_dirty(m_optimizedBlur);
+      wlr_scene_optimized_blur_mark_dirty_from(m_optimizedBlur, source);
     }
   }
 
@@ -2145,10 +2146,12 @@ namespace umbriel {
     self->handleFrame();
   }
 
-  void Output::onBackgroundUpdate(wl_listener* listener, void* /*data*/) {
+  void Output::onBackgroundUpdate(wl_listener* listener, void* data) {
     Output* self;
     self = wl_container_of(listener, self, m_backgroundUpdate);
-    self->markBlurBackgroundDirty();
+    auto* node = static_cast<wlr_scene_node*>(data);
+    auto* source = node->type == WLR_SCENE_NODE_BUFFER ? wlr_scene_buffer_from_node(node) : nullptr;
+    self->markBlurBackgroundDirty(source && source->buffer ? source : nullptr);
   }
 
   void Output::onBackgroundPopupUpdate(wl_listener* listener, void* /*data*/) {
