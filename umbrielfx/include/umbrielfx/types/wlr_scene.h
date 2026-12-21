@@ -390,6 +390,7 @@ struct wlr_scene_output {
     struct wlr_buffer* repeat_buffer;
     // The buffer the last build_state composed; compared, never dereferenced.
     struct wlr_buffer* composed_buffer;
+    bool blur_backdrop_exposed;
     // Live blur nodes drawn on this output and their kept blur, NULL until one is drawn.
     struct scene_live_blur_cache* live_blur_cache;
   } WLR_PRIVATE;

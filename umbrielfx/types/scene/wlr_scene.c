@@ -741,8 +741,15 @@ static bool scene_node_update_iterator(
     struct wlr_scene_optimized_blur* scene_blur = wlr_scene_optimized_blur_from_node(node);
     if (scene_blur->dirty && data->seen_optimized_blur_consumer) {
       // Restore backdrop visibility behind opaque nodes within this update region.
-      pixman_region32_clear(data->visible);
       pixman_region32_copy(data->visible, data->update_region);
+      struct wlr_scene_output* output;
+      wl_list_for_each(output, data->outputs, link) {
+        if (!output->blur_backdrop_exposed) {
+          struct wlr_box bounds = {.x = output->x, .y = output->y};
+          wlr_output_effective_resolution(output->output, &bounds.width, &bounds.height);
+          output->blur_backdrop_exposed = region_touches_box(data->update_region, &bounds);
+        }
+      }
     }
   }
 
@@ -2912,11 +2919,21 @@ static bool scene_output_build_state(
   struct scene_blur_usage blur_usage = scene_entries_classify_blur(scene_output->scene, effects, list_data, list_len);
   struct wlr_box rebuild_box;
   const bool rebuild_optimized_blur = scene_output_revive_optimized_blur(&render_data, fbos, &blur_usage, &rebuild_box);
-  if (rebuild_optimized_blur) {
+  const bool restore_occlusion = scene_output->blur_backdrop_exposed && !blur_usage.has_optimized_consumer;
+  if (restore_occlusion) {
+    // Removing a small overlay only updates its own box, but the cache exposed the whole backdrop.
+    scene_output->blur_backdrop_exposed = false;
+    const struct wlr_box box = render_data.logical;
+    pixman_region32_t region;
+    pixman_region32_init_rect(&region, box.x, box.y, box.width, box.height);
+    scene_update_region(scene_output->scene, &region);
+    pixman_region32_fini(&region);
+  }
+  if (rebuild_optimized_blur || restore_occlusion) {
     rebuild_render_list(&scene_output->scene->tree.node, &list_walk_box, &list_con, &render_data);
     list_data = render_data.entries;
     list_len = render_data.entry_count;
-    blur_usage.has_dirty_optimized_marker = true;
+    blur_usage = scene_entries_classify_blur(scene_output->scene, effects, list_data, list_len);
   }
   render_data.has_optimized_blur_consumer = blur_usage.has_optimized_consumer;
 

@@ -414,6 +414,7 @@ if build_tests
     'blur-covered-bottom',
     'border-geometry',
     'blur-bounds',
+    'optimized-blur-visibility',
     'blur-mask-damage',
     'blur-mask-opaque-cover',
     'live-blur-cache',
