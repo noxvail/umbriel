@@ -1,8 +1,11 @@
+#include "render/egl.h"
+#include "render/fx_renderer/fx_renderer.h"
 #include "umbrielfx/render/fx_renderer/fx_renderer.h"
 
 #include <dirent.h>
 #include <drm_fourcc.h>
 #include <fcntl.h>
+#include <gbm.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +72,53 @@ static struct wlr_renderer* create_owned_renderer(int drm_fd) {
 
 static bool renderer_matches(struct wlr_renderer* renderer, int drm_fd) {
   int renderer_fd = wlr_renderer_get_drm_fd(renderer);
-  return renderer_fd >= 0 && same_drm_device(drm_fd, renderer_fd);
+  int flags = fcntl(renderer_fd, F_GETFD);
+  return flags >= 0
+      && (flags & FD_CLOEXEC)
+      && drmGetNodeTypeFromFd(renderer_fd) == DRM_NODE_RENDER
+      && same_drm_device(drm_fd, renderer_fd);
+}
+
+static bool lease_is_private(int drm_fd, int gbm_fd, int public_fd) {
+  int fd_flags = fcntl(gbm_fd, F_GETFD);
+  int flags = fcntl(drm_fd, F_GETFL);
+  int public_flags = fcntl(public_fd, F_GETFL);
+  if (gbm_fd == drm_fd
+      || fd_flags < 0
+      || !(fd_flags & FD_CLOEXEC)
+      || flags < 0
+      || public_flags < 0
+      || fcntl(gbm_fd, F_GETFL) != flags) {
+    return false;
+  }
+
+  // File status flags follow dup() but not an independent open().
+  int toggled = flags ^ O_NONBLOCK;
+  if (fcntl(drm_fd, F_SETFL, toggled) < 0) {
+    return false;
+  }
+  bool isolated = fcntl(gbm_fd, F_GETFL) == toggled && fcntl(public_fd, F_GETFL) == public_flags;
+  return fcntl(drm_fd, F_SETFL, flags) == 0 && isolated;
+}
+
+static struct wlr_renderer* create_private_renderer(int drm_fd) {
+  // A borrowed render node stands in for a lease without taking display ownership.
+  struct wlr_egl* egl = fx_egl_create_with_lease(drm_fd);
+  if (egl == NULL) {
+    return NULL;
+  }
+  struct wlr_renderer* renderer = fx_renderer_create_egl(egl);
+  if (renderer == NULL) {
+    wlr_egl_destroy(egl);
+    return NULL;
+  }
+
+  if (!lease_is_private(drm_fd, gbm_device_get_fd(egl->gbm_device), fx_get_renderer(renderer)->drm_fd)) {
+    fprintf(stderr, "FAIL: the renderer must keep the borrowed DRM connection private to GBM\n");
+    wlr_renderer_destroy(renderer);
+    return NULL;
+  }
+  return renderer;
 }
 
 static bool renderer_is_usable(struct wlr_renderer* renderer) {
@@ -91,9 +140,9 @@ static bool renderer_is_usable(struct wlr_renderer* renderer) {
   return ok && output == input;
 }
 
-static bool replacement_survives_old_renderer_destroy(int drm_fd) {
-  struct wlr_renderer* old_renderer = fx_renderer_create_with_drm_fd_gbm(drm_fd);
-  struct wlr_renderer* replacement = fx_renderer_create_with_drm_fd_gbm(drm_fd);
+static bool replacement_survives_old_renderer_destroy(int drm_fd, struct wlr_renderer* (*create_renderer)(int)) {
+  struct wlr_renderer* old_renderer = create_renderer(drm_fd);
+  struct wlr_renderer* replacement = create_renderer(drm_fd);
   if (old_renderer == NULL || replacement == NULL) {
     if (old_renderer != NULL) {
       wlr_renderer_destroy(old_renderer);
@@ -174,13 +223,17 @@ static bool test_device(const char* path) {
   }
 
   bool passed = false;
-  if (!replacement_survives_old_renderer_destroy(drm_fd)) {
+  if (!replacement_survives_old_renderer_destroy(drm_fd, fx_renderer_create_with_drm_fd_gbm)
+      || !replacement_survives_old_renderer_destroy(drm_fd, create_private_renderer)) {
     fprintf(
         stderr,
         "FAIL: replacement renderer could not be created or did not "
         "survive old renderer teardown\n"
     );
-  } else if (descriptors_are_stable(drm_fd, fx_renderer_create_with_drm_fd_gbm)) {
+  } else if (
+      descriptors_are_stable(drm_fd, fx_renderer_create_with_drm_fd_gbm)
+      && descriptors_are_stable(drm_fd, create_private_renderer)
+  ) {
     passed = descriptors_are_stable(drm_fd, create_owned_renderer);
   }
   close(drm_fd);

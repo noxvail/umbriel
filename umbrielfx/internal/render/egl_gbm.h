@@ -8,7 +8,7 @@
 // Shared with egl.c, which keeps wlroots' names for them.
 struct wlr_egl* egl_create(void);
 bool egl_init(struct wlr_egl* egl, EGLenum platform, void* remote_display, bool allow_software);
-int open_render_node(int drm_fd);
+int open_render_node(int drm_fd, bool allow_primary);
 
 // Initializes `egl` on a GBM device it creates for the node of `drm_fd` and owns until wlr_egl_destroy. On failure
 // `egl` holds no device.

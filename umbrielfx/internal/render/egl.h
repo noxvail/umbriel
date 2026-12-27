@@ -6,6 +6,7 @@
 enum wlr_egl_drm_fd_strategy {
   WLR_EGL_DRM_FD_EGL_DEVICE_FIRST,
   WLR_EGL_DRM_FD_GBM_EXACT,
+  WLR_EGL_DRM_FD_PRIVATE_LEASE,
 };
 
 struct wlr_egl {
@@ -80,6 +81,9 @@ struct wlr_egl* wlr_egl_create_with_drm_fd(int drm_fd);
  * enumerating EGL devices.
  */
 struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd);
+
+// GBM retains a duplicate of the borrowed lease. Export only the render node.
+struct wlr_egl* fx_egl_create_with_lease(int lease_fd);
 
 /**
  * Frees all related EGL resources, makes the context not-current and

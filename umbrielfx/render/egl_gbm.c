@@ -13,7 +13,8 @@ bool egl_gbm_init(struct wlr_egl* egl, int drm_fd, bool allow_software) {
     return false;
   }
 
-  int gbm_fd = open_render_node(drm_fd);
+  int gbm_fd = egl->drm_fd_strategy == WLR_EGL_DRM_FD_PRIVATE_LEASE ? fcntl(drm_fd, F_DUPFD_CLOEXEC, 0)
+                                                                    : open_render_node(drm_fd, true);
   if (gbm_fd < 0) {
     wlr_log(WLR_ERROR, "Failed to open DRM render node");
     return false;
@@ -37,7 +38,7 @@ bool egl_gbm_init(struct wlr_egl* egl, int drm_fd, bool allow_software) {
   return false;
 }
 
-struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) {
+static struct wlr_egl* egl_create_gbm(int drm_fd, enum wlr_egl_drm_fd_strategy strategy) {
   assert(drm_fd >= 0);
 
   struct wlr_egl* egl = egl_create();
@@ -45,7 +46,7 @@ struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) {
     wlr_log(WLR_ERROR, "Failed to create EGL context");
     return NULL;
   }
-  egl->drm_fd_strategy = WLR_EGL_DRM_FD_GBM_EXACT;
+  egl->drm_fd_strategy = strategy;
 
   if (egl_gbm_init(egl, drm_fd, false)) {
     return egl;
@@ -55,6 +56,12 @@ struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) {
   free(egl);
   eglReleaseThread();
   return NULL;
+}
+
+struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) { return egl_create_gbm(drm_fd, WLR_EGL_DRM_FD_GBM_EXACT); }
+
+struct wlr_egl* fx_egl_create_with_lease(int lease_fd) {
+  return egl_create_gbm(lease_fd, WLR_EGL_DRM_FD_PRIVATE_LEASE);
 }
 
 int egl_gbm_dup_drm_fd(struct wlr_egl* egl) {
