@@ -18,8 +18,10 @@
 #include <GLES2/gl2.h>
 #include <assert.h>
 #include <drm_fourcc.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <umbrielfx/render/effect.h>
 #include <unistd.h>
 #include <wlr/backend.h>
@@ -30,6 +32,7 @@
 #include <wlr/util/box.h>
 #include <wlr/util/log.h>
 #include <xf86drm.h>
+#include <xf86drmMode.h>
 
 static const struct wlr_renderer_impl renderer_impl;
 static const struct wlr_render_timer_impl render_timer_impl;
@@ -455,6 +458,58 @@ fx_log(GLenum src, GLenum type, GLuint id, GLenum severity, GLsizei len, const G
   _wlr_log(fx_log_importance_to_wlr(type), "[GLES2] %s", msg);
 }
 
+static struct wlr_renderer* renderer_from_egl(struct wlr_egl* egl) {
+  if (egl == NULL) {
+    wlr_log(WLR_ERROR, "Could not initialize EGL");
+    return NULL;
+  }
+  struct wlr_renderer* renderer = fx_renderer_create_egl(egl);
+  if (renderer == NULL) {
+    wlr_log(WLR_ERROR, "Failed to create the FX renderer");
+    wlr_egl_destroy(egl);
+  }
+  return renderer;
+}
+
+static struct wlr_renderer* try_amdgpu_lease(int drm_fd) {
+  if (drm_fd < 0 || drmGetNodeTypeFromFd(drm_fd) != DRM_NODE_PRIMARY) {
+    return NULL;
+  }
+
+  drmVersion* version = drmGetVersion(drm_fd);
+  if (version == NULL) {
+    return NULL;
+  }
+  bool amdgpu = version->name != NULL && strcmp(version->name, "amdgpu") == 0;
+  drmFreeVersion(version);
+  if (!amdgpu || !drmIsMaster(drm_fd)) {
+    return NULL;
+  }
+
+  // AMDGPU checks the submitting DRM file for high priority. An empty lease
+  // keeps the renderer's GEM handles separate from the modesetting backend.
+  uint32_t lessee_id;
+  int lease_fd = drmModeCreateLease(drm_fd, NULL, 0, O_CLOEXEC, &lessee_id);
+  if (lease_fd < 0) {
+    wlr_log(WLR_DEBUG, "AMDGPU renderer lease unavailable (%d)", lease_fd);
+    return NULL;
+  }
+
+  struct wlr_egl* egl = fx_egl_create_with_lease(lease_fd);
+  close(lease_fd);
+  struct wlr_renderer* renderer = renderer_from_egl(egl);
+  if (renderer == NULL) {
+    return NULL;
+  }
+  if (fx_get_renderer(renderer)->drm_fd < 0) {
+    wlr_log(WLR_ERROR, "Failed to open the render node for the AMDGPU lease");
+    wlr_renderer_destroy(renderer);
+    return NULL;
+  }
+  wlr_log(WLR_INFO, "Using a private AMDGPU renderer lease");
+  return renderer;
+}
+
 static struct wlr_renderer* renderer_autocreate(struct wlr_backend* backend, int drm_fd, bool gbm_only) {
   bool own_drm_fd = false;
   if (!open_preferred_drm_fd(backend, &drm_fd, &own_drm_fd)) {
@@ -462,23 +517,18 @@ static struct wlr_renderer* renderer_autocreate(struct wlr_backend* backend, int
     return NULL;
   }
 
+  if (!own_drm_fd) {
+    struct wlr_renderer* leased = try_amdgpu_lease(drm_fd);
+    if (leased != NULL) {
+      return leased;
+    }
+  }
+
   struct wlr_egl* egl = gbm_only ? wlr_egl_create_with_drm_fd_gbm(drm_fd) : wlr_egl_create_with_drm_fd(drm_fd);
   if (own_drm_fd && drm_fd >= 0) {
     close(drm_fd);
   }
-  if (egl == NULL) {
-    wlr_log(WLR_ERROR, "Could not initialize EGL");
-    return NULL;
-  }
-
-  struct wlr_renderer* renderer = fx_renderer_create_egl(egl);
-  if (!renderer) {
-    wlr_log(WLR_ERROR, "Failed to create the FX renderer");
-    wlr_egl_destroy(egl);
-    return NULL;
-  }
-
-  return renderer;
+  return renderer_from_egl(egl);
 }
 
 struct wlr_renderer* fx_renderer_create_with_drm_fd(int drm_fd) {

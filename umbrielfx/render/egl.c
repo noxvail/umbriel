@@ -580,9 +580,12 @@ static EGLDeviceEXT get_egl_device_from_drm_fd(struct wlr_egl* egl, int drm_fd) 
   return egl_device;
 }
 
-static int open_render_node(int drm_fd) {
+static int open_render_node(int drm_fd, bool allow_primary) {
   char* render_name = drmGetRenderDeviceNameFromFd(drm_fd);
   if (render_name == NULL) {
+    if (!allow_primary) {
+      return -1;
+    }
     // This can happen on split render/display platforms, fallback to
     // primary node
     render_name = drmGetPrimaryDeviceNameFromFd(drm_fd);
@@ -612,9 +615,10 @@ static bool egl_init_with_gbm(struct wlr_egl* egl, int drm_fd, bool allow_softwa
     return false;
   }
 
-  int gbm_fd = open_render_node(drm_fd);
+  int gbm_fd = egl->drm_fd_strategy == WLR_EGL_DRM_FD_PRIVATE_LEASE ? fcntl(drm_fd, F_DUPFD_CLOEXEC, 0)
+                                                                    : open_render_node(drm_fd, true);
   if (gbm_fd < 0) {
-    wlr_log(WLR_ERROR, "Failed to open DRM render node");
+    wlr_log(WLR_ERROR, "Failed to open DRM device for GBM");
     return false;
   }
 
@@ -674,7 +678,7 @@ error:
   return NULL;
 }
 
-struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) {
+static struct wlr_egl* egl_create_gbm(int drm_fd, enum wlr_egl_drm_fd_strategy strategy) {
   assert(drm_fd >= 0);
 
   struct wlr_egl* egl = egl_create();
@@ -682,7 +686,7 @@ struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) {
     wlr_log(WLR_ERROR, "Failed to create EGL context");
     return NULL;
   }
-  egl->drm_fd_strategy = WLR_EGL_DRM_FD_GBM_EXACT;
+  egl->drm_fd_strategy = strategy;
 
   if (egl_init_with_gbm(egl, drm_fd, false)) {
     return egl;
@@ -692,6 +696,12 @@ struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) {
   free(egl);
   eglReleaseThread();
   return NULL;
+}
+
+struct wlr_egl* wlr_egl_create_with_drm_fd_gbm(int drm_fd) { return egl_create_gbm(drm_fd, WLR_EGL_DRM_FD_GBM_EXACT); }
+
+struct wlr_egl* fx_egl_create_with_lease(int lease_fd) {
+  return egl_create_gbm(lease_fd, WLR_EGL_DRM_FD_PRIVATE_LEASE);
 }
 
 struct wlr_egl* wlr_egl_create_with_context(EGLDisplay display, EGLContext context) {
@@ -1092,8 +1102,10 @@ static int dup_gbm_drm_fd(struct wlr_egl* egl) {
 }
 
 int wlr_egl_dup_drm_fd(struct wlr_egl* egl) {
-  // GBM-exact renderers must keep the exact device they initialized.
-  // All other renderers retain wlroots' EGL-device-first compatibility path.
+  // Keep the lease private even when no render node is available.
+  if (egl->drm_fd_strategy == WLR_EGL_DRM_FD_PRIVATE_LEASE) {
+    return open_render_node(gbm_device_get_fd(egl->gbm_device), false);
+  }
   if (egl->drm_fd_strategy == WLR_EGL_DRM_FD_GBM_EXACT) {
     return dup_gbm_drm_fd(egl);
   }
