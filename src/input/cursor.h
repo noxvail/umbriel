@@ -345,8 +345,8 @@ namespace umbriel {
     bool buttonDuringDataDrag(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     bool buttonInOverview(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     void releaseButton(uint32_t timeMsec, uint32_t button);
-    bool pressSsdFrame(uint32_t timeMsec, uint32_t button, bool modHeld, View** view);
-    bool pressTabBar(uint32_t button, wlr_surface* surface, View* view, LayerSurface* layer);
+    bool pressSsdFrame(uint32_t timeMsec, uint32_t button, bool modHeld, View** view, const SceneHit& scene);
+    bool pressTabBar(uint32_t button, const SceneHit& scene);
     bool pressModGrab(uint32_t timeMsec, uint32_t button, View* view);
     void deliverPress(
         uint32_t timeMsec, uint32_t button, wlr_surface* surface, double sx, double sy, View* view, LayerSurface* layer

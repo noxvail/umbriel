@@ -25,6 +25,14 @@ namespace umbriel {
   namespace {
     constexpr Logger kLog("focus");
 
+    bool blockedByModalScratchpad(Server& server, const View* view, const SceneHit& hit) {
+      const ScratchpadManager* pad = server.scratchpadManager();
+      return pad != nullptr
+          && !view->pinned()
+          && !pad->contains(view)
+          && pad->modalOn(server.outputFromWlr(wlr_output_layout_output_at(server.outputLayout(), hit.lx, hit.ly)));
+    }
+
     constexpr std::string_view focusReasonName(FocusReason reason) {
       switch (reason) {
       case FocusReason::Directional:
@@ -656,7 +664,8 @@ namespace umbriel {
           || view->minimized()
           || (!view->pinned() && !view->onActiveWorkspace())
           || view->ssdFrame() == nullptr
-          || !view->ssdFrame()->contains(node)) {
+          || !view->ssdFrame()->contains(node)
+          || blockedByModalScratchpad(m_server, view, hit)) {
         return std::nullopt;
       }
       const auto point = view->ssdFramePointAt(hit.lx, hit.ly);
@@ -720,10 +729,7 @@ namespace umbriel {
       return nullptr;
     }
     // A modal scratchpad owns its output's pointer: the windows behind it are reached by dismissing it.
-    if (ScratchpadManager* pad = m_server.scratchpadManager(); pad != nullptr
-        && !view->pinned()
-        && !pad->contains(view)
-        && pad->modalOn(m_server.outputFromWlr(wlr_output_layout_output_at(m_server.outputLayout(), hit.lx, hit.ly)))) {
+    if (blockedByModalScratchpad(m_server, view, hit)) {
       *surface = nullptr;
       return nullptr;
     }

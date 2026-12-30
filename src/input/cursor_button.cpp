@@ -116,7 +116,8 @@ namespace umbriel {
     double sy = 0;
     wlr_surface* surface = nullptr;
     LayerSurface* layer = nullptr;
-    View* view = m_server->viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
+    const SceneHit scene = m_server->sceneHitAt(m_cursor->x, m_cursor->y);
+    View* view = m_server->viewAt(scene, &surface, &sx, &sy, &layer);
 
     if (m_server->sessionLocked()) {
       m_server->seat()->notifyPointerModifiers();
@@ -132,10 +133,10 @@ namespace umbriel {
     }
 
     const bool modHeld = (m_server->keyboardModifiers() & m_server->modKey()) != 0;
-    if (pressSsdFrame(timeMsec, button, modHeld, &view)) {
+    if (pressSsdFrame(timeMsec, button, modHeld, &view, scene)) {
       return;
     }
-    if (pressTabBar(button, surface, view, layer)) {
+    if (pressTabBar(button, scene)) {
       return;
     }
     if (modHeld && view != nullptr && pressModGrab(timeMsec, button, view)) {
@@ -348,7 +349,7 @@ namespace umbriel {
     resetMode();
   }
 
-  bool Cursor::pressSsdFrame(uint32_t timeMsec, uint32_t button, bool modHeld, View** view) {
+  bool Cursor::pressSsdFrame(uint32_t timeMsec, uint32_t button, bool modHeld, View** view, const SceneHit& scene) {
     // Scene hit testing lets covered chrome stay covered by windows and panels. Mod+left and Mod+right on the frame
     // grab the window as they do on its content.
     if (m_server->exclusiveKeyboardLayer() != nullptr
@@ -357,7 +358,7 @@ namespace umbriel {
       return false;
     }
     const bool modGrab = modHeld && (button == BTN_LEFT || button == BTN_RIGHT);
-    const auto hit = m_server->ssdFrameAt(m_cursor->x, m_cursor->y);
+    const auto hit = m_server->ssdFrameAt(scene);
     if (!hit) {
       return false;
     }
@@ -404,10 +405,10 @@ namespace umbriel {
     return true;
   }
 
-  bool Cursor::pressTabBar(uint32_t button, wlr_surface* surface, View* view, LayerSurface* layer) {
+  bool Cursor::pressTabBar(uint32_t button, const SceneHit& scene) {
     // A press on a tab bar is the compositor's: no client sees it or its release. The left button selects the tab and
     // holds it, so dragging it past the threshold pulls it out of its column like any tiled window.
-    const std::optional<TabHit> hit = tabBarHitAt(*m_server, m_cursor->x, m_cursor->y, surface, view, layer);
+    const std::optional<TabHit> hit = tabBarHitAt(*m_server, scene);
     if (!hit) {
       return false;
     }
@@ -422,7 +423,7 @@ namespace umbriel {
       }
     } else if (button == BTN_LEFT && keyboardFree) {
       m_server->focusView(hit->tab, FocusReason::PointerPress);
-      if (beginMove(hit->tab, button)) {
+      if (hit->tab->onActiveWorkspace() && beginMove(hit->tab, button)) {
         return true;
       }
     } else if (button == BTN_MIDDLE && keyboardFree && home != nullptr && home->layoutConfig().tabs.middleClickCloses) {

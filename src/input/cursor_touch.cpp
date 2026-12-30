@@ -76,7 +76,8 @@ namespace umbriel {
     double sy = 0;
     wlr_surface* surface = nullptr;
     LayerSurface* layer = nullptr;
-    View* view = m_server->viewAt(lx, ly, &surface, &sx, &sy, &layer);
+    const SceneHit scene = m_server->sceneHitAt(lx, ly);
+    View* view = m_server->viewAt(scene, &surface, &sx, &sy, &layer);
 
     // A tap in overview activates like a left click; panels keep their touch.
     if (Overview* overview = m_server->overview();
@@ -90,7 +91,7 @@ namespace umbriel {
 
     if (!m_server->sessionLocked() && m_server->exclusiveKeyboardLayer() == nullptr) {
       // A tap on a tab bar selects that tab, as a left click does.
-      if (const std::optional<TabHit> hit = tabBarHitAt(*m_server, lx, ly, surface, view, layer)) {
+      if (const std::optional<TabHit> hit = tabBarHitAt(*m_server, scene)) {
         if (hit->part != TabBarPart::Tab) {
           Workspace* home = hit->tab->workspace();
           if (View* target = home != nullptr

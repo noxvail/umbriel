@@ -26,8 +26,14 @@ namespace umbriel {
 
   } // namespace
 
-  TabBar::TabBar(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels)
+  TabBar::TabBar(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels, bool preview)
       : m_tree(wlr_scene_tree_create(parent)), m_labels(std::move(labels)), m_style(resolveTabBarStyle(config())) {
+    if (!preview) {
+      // The whole strip, including gaps, must shield windows beneath a non-modal scratchpad from pointer input.
+      const float clear[4]{};
+      m_input = wlr_scene_rect_create(m_tree, 1, 1, clear);
+      wlr_scene_node_lower_to_bottom(&m_tree->node);
+    }
     wlr_scene_node_set_enabled(&m_tree->node, false);
   }
 
@@ -42,6 +48,8 @@ namespace umbriel {
       releaseLabelBuffer(slot);
     }
   }
+
+  bool TabBar::ownsInput(const wlr_scene_node* node) const { return m_input != nullptr && node == &m_input->node; }
 
   void TabBar::setModel(TabBarModel model) {
     if (m_model == model) {
@@ -86,7 +94,7 @@ namespace umbriel {
   }
 
   std::unique_ptr<ViewChromeAttachment> TabBar::makePreview(wlr_scene_tree* parent) const {
-    auto preview = std::make_unique<TabBar>(parent, m_labels);
+    auto preview = std::make_unique<TabBar>(parent, m_labels, true);
     syncPreview(*preview);
     return preview;
   }
@@ -180,6 +188,9 @@ namespace umbriel {
     }
     const wlr_box bar = localBox();
     wlr_scene_node_set_position(&m_tree->node, zoomed(bar.x), zoomed(bar.y));
+    if (m_input != nullptr) {
+      wlr_scene_rect_set_size(m_input, zoomed(bar.width), zoomed(bar.height));
+    }
     // Only the slots on show exist, so a column of many tabs draws, and renders titles for, no more than its strip.
     const TabStrip strip = visibleStrip();
     const size_t tabs = m_model.tabs.size();

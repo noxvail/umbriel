@@ -943,8 +943,9 @@ namespace umbriel {
     LayerSurface* layer = nullptr;
     double sx = 0;
     double sy = 0;
-    const View* under = m_server->viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
-    if (cursor_detail::tabBarHitAt(*m_server, m_cursor->x, m_cursor->y, surface, under, layer)) {
+    const SceneHit scene = m_server->sceneHitAt(m_cursor->x, m_cursor->y);
+    const View* under = m_server->viewAt(scene, &surface, &sx, &sy, &layer);
+    if (cursor_detail::tabBarHitAt(*m_server, scene)) {
       return std::nullopt;
     }
     const Output* output =
@@ -990,9 +991,6 @@ namespace umbriel {
     };
     if (const ScratchpadManager* pad = m_server->scratchpadManager()) {
       if (Workspace* workspace = pad->visibleWorkspaceOn(output)) {
-        if (workspace->tabs().tabAt(m_cursor->x, m_cursor->y)) {
-          return std::nullopt;
-        }
         if (const auto hit = hitWorkspace(workspace)) {
           return hit;
         }

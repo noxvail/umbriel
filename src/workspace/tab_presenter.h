@@ -12,6 +12,8 @@ extern "C" {
 #include <wlr/util/box.h>
 }
 
+struct wlr_scene_node;
+
 namespace umbriel {
 
   class TabBar;
@@ -59,8 +61,8 @@ namespace umbriel {
     // Clear every member's tab state, for a workspace about to go away.
     void releaseAll();
 
-    // The tab whose bar slot lies under the layout point.
-    std::optional<TabHit> tabAt(double lx, double ly) const;
+    // Live input must hit the bar itself. Overview cards use the original layout coordinates alone.
+    std::optional<TabHit> tabAt(double lx, double ly, const wlr_scene_node* input = nullptr) const;
     // Where a window dropped at the layout point onto column `column` joins one of its tab groups, or nullopt when the
     // point is on none of them. Over a bar it lands beside the slot under the point; over the middle of a group it
     // lands where new tabs go. Near a group's ends it joins nothing, so the drop can land beside the group instead.

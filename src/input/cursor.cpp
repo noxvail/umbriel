@@ -22,6 +22,7 @@
 #include <cmath>
 #include "wlr.h"
 // clang-format on
+#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 #include "xwayland/xwayland.h"
 
@@ -66,22 +67,24 @@ namespace umbriel {
       return surface != nullptr && wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(surface)) != nullptr;
     }
 
-    // The tab bar slot under a layout point on that output's active workspace. A bar is compositor-drawn, so the scene
-    // hit test never reports it: what the hit test did find wins when it sits above the bar. Windows, their popups, X11
-    // menus, and top or overlay panels do; background and bottom layer surfaces, a wallpaper, lie below it.
-    std::optional<TabHit> tabBarHitAt(
-        Server& server, double lx, double ly, const wlr_surface* hitSurface, const View* hitView,
-        const LayerSurface* hitLayer
-    ) {
-      const bool covered =
-          hitView != nullptr || (hitLayer != nullptr ? overviewPassthroughLayer(hitLayer) : hitSurface != nullptr);
-      if (covered) {
+    std::optional<TabHit> tabBarHitAt(Server& server, const SceneHit& hit) {
+      if (hit.node == nullptr || hit.node->type != WLR_SCENE_NODE_RECT) {
         return std::nullopt;
       }
-      Output* output = server.outputFromWlr(wlr_output_layout_output_at(server.outputLayout(), lx, ly));
+      Output* output = server.outputFromWlr(wlr_output_layout_output_at(server.outputLayout(), hit.lx, hit.ly));
+      if (const ScratchpadManager* pad = server.scratchpadManager()) {
+        if (Workspace* workspace = pad->visibleWorkspaceOn(output)) {
+          if (auto tab = workspace->tabs().tabAt(hit.lx, hit.ly, hit.node)) {
+            return tab;
+          }
+        }
+        if (pad->modalOn(output)) {
+          return std::nullopt;
+        }
+      }
       WorkspaceGroup* group = output != nullptr ? output->workspaceGroup() : nullptr;
       Workspace* workspace = group != nullptr ? group->active() : nullptr;
-      return workspace != nullptr ? workspace->tabs().tabAt(lx, ly) : std::nullopt;
+      return workspace != nullptr ? workspace->tabs().tabAt(hit.lx, hit.ly, hit.node) : std::nullopt;
     }
 
     // `scale` is the surface-local units per layout unit in `target`.
@@ -1262,12 +1265,7 @@ namespace umbriel {
   }
 
   bool Cursor::scrollTabBar(const wlr_pointer_axis_event* event, int orientation) {
-    double sx = 0;
-    double sy = 0;
-    wlr_surface* surface = nullptr;
-    LayerSurface* layer = nullptr;
-    View* view = m_server->viewAt(m_cursor->x, m_cursor->y, &surface, &sx, &sy, &layer);
-    const std::optional<TabHit> hit = tabBarHitAt(*m_server, m_cursor->x, m_cursor->y, surface, view, layer);
+    const auto hit = tabBarHitAt(*m_server, m_server->sceneHitAt(m_cursor->x, m_cursor->y));
     Workspace* workspace = hit ? hit->tab->workspace() : nullptr;
     if (workspace == nullptr || !workspace->layoutConfig().tabs.scrollSwitchesTabs) {
       return false;
