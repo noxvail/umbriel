@@ -138,7 +138,8 @@ namespace umbriel {
     double lx = 0;
     double ly = 0;
     wlr_cursor_absolute_to_layout_coords(m_cursor.wlr(), &event.touch->base, event.x, event.y, &lx, &ly);
-    const SurfaceHit hit = m_targets.hitTest.viewAt(lx, ly);
+    const SceneHit scene = m_targets.hitTest.sceneHitAt(lx, ly);
+    const SurfaceHit hit = m_targets.hitTest.viewAt(scene);
 
     // A tap in overview activates like a left click.
     if (Overview& overview = m_targets.desktop.overview; overview.active()
@@ -154,7 +155,7 @@ namespace umbriel {
     const bool mayFocus = !m_session.state.hidden() && m_targets.desktop.layers.exclusiveKeyboard() == nullptr;
     if (mayFocus) {
       // A tap on a tab bar selects that tab, as a left click does.
-      if (const std::optional<TabHit> tab = tabBarHitAt(m_targets, lx, ly, hit)) {
+      if (const std::optional<TabHit> tab = tabBarHitAt(m_targets, scene)) {
         if (tab->part != TabBarPart::Tab) {
           Workspace* home = tab->tab->workspace();
           if (View* target = home != nullptr

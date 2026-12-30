@@ -151,7 +151,8 @@ namespace umbriel {
       return;
     }
 
-    SurfaceHit target = m_targets.hitTest.viewAt(m_cursor.wlr()->x, m_cursor.wlr()->y);
+    const SceneHit scene = m_targets.hitTest.sceneHitAt(m_cursor.wlr()->x, m_cursor.wlr()->y);
+    SurfaceHit target = m_targets.hitTest.viewAt(scene);
 
     if (m_session.state.hidden()) {
       m_path.seat.sendButton(timeMsec, button, state);
@@ -168,11 +169,11 @@ namespace umbriel {
 
     if (drag) {
       // A window drag on the frame grabs the window as it does on its content.
-      if (View* framed = m_cursor.frameControls().pointedWindow()) {
+      if (View* framed = m_cursor.frameControls().pointedWindow(scene)) {
         target.view = framed;
       }
     } else {
-      switch (m_cursor.frameControls().press(timeMsec, button)) {
+      switch (m_cursor.frameControls().press(timeMsec, button, scene)) {
       case FrameControls::Press::Missed:
         break;
       case FrameControls::Press::Grabbed:
@@ -182,7 +183,7 @@ namespace umbriel {
         return;
       }
     }
-    if (pressTabBar(button, drag, target)) {
+    if (pressTabBar(button, drag, scene)) {
       return;
     }
     if (drag && target.view != nullptr && pressWindowDrag(timeMsec, button, *drag, target.view)) {
@@ -333,10 +334,10 @@ namespace umbriel {
     m_cursor.grab().reset();
   }
 
-  bool PointerButtons::pressTabBar(uint32_t button, std::optional<WindowDrag> drag, const SurfaceHit& target) {
+  bool PointerButtons::pressTabBar(uint32_t button, std::optional<WindowDrag> drag, const SceneHit& scene) {
     // A press on a tab bar is the compositor's: no client sees it or its release. The left button or a move drag
     // selects the tab and holds it, so dragging it past the threshold pulls it out of its column like any tiled window.
-    const std::optional<TabHit> hit = tabBarHitAt(m_targets, m_cursor.wlr()->x, m_cursor.wlr()->y, target);
+    const std::optional<TabHit> hit = tabBarHitAt(m_targets, scene);
     if (!hit) {
       return false;
     }
@@ -352,7 +353,7 @@ namespace umbriel {
       }
     } else if (holdsTab && keyboardFree) {
       m_targets.focus.focusView(hit->tab, FocusReason::PointerPress);
-      if (m_cursor.grab().beginMove(hit->tab, button, {})) {
+      if (hit->tab->onActiveWorkspace() && m_cursor.grab().beginMove(hit->tab, button, {})) {
         return true;
       }
     } else if (

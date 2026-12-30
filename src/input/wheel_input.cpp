@@ -172,7 +172,7 @@ namespace umbriel {
   bool WheelInput::scrollTabBar(const Step& step) {
     const double x = m_cursor.wlr()->x;
     const double y = m_cursor.wlr()->y;
-    const std::optional<TabHit> hit = tabBarHitAt(m_targets, x, y, m_targets.hitTest.viewAt(x, y));
+    const std::optional<TabHit> hit = tabBarHitAt(m_targets, m_targets.hitTest.sceneHitAt(x, y));
     Workspace* workspace = hit ? hit->tab->workspace() : nullptr;
     if (workspace == nullptr || !workspace->layoutConfig().tabs.scrollSwitchesTabs) {
       return false;

@@ -217,14 +217,17 @@ namespace umbriel {
     return view != nullptr ? dynamic_cast<TabBar*>(view->chrome().attachment()) : nullptr;
   }
 
-  std::optional<TabHit> TabPresenter::tabAt(double lx, double ly) const {
+  std::optional<TabHit> TabPresenter::tabAt(double lx, double ly, const wlr_scene_node* input) const {
     for (const Column& column : m_workspace.layout().columns()) {
       for (const TabGroup& group : column.tabs.groups()) {
         if (group.active >= column.views.size()) {
           continue;
         }
         const TabBar* bar = barOf(column.views[group.active]);
-        const wlr_box box = bar != nullptr ? bar->layoutBox() : wlr_box{};
+        if (bar == nullptr || (input != nullptr && !bar->ownsInput(input))) {
+          continue;
+        }
+        const wlr_box box = bar->layoutBox();
         if (!contains(box, lx, ly)) {
           continue;
         }

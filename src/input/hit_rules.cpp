@@ -1,11 +1,12 @@
 #include "input/hit_rules.h"
 
+#include "focus/hit_test.h"
 #include "input/input_targets.h"
 #include "layer/layer_surface.h"
 #include "scene/desktop_outputs.h"
 #include "scene/presentation_coords.h"
-#include "scene/surface_hit.h"
 #include "wlr.h"
+#include "workspace/scratchpad.h"
 #include "workspace/workspace.h"
 #include "workspace/workspace_group.h"
 #include "workspace/workspace_inventory.h"
@@ -24,18 +25,23 @@ namespace umbriel {
     return surface != nullptr && wlr_xdg_popup_try_from_wlr_surface(wlr_surface_get_root_surface(surface)) != nullptr;
   }
 
-  // A bar is compositor-drawn, so the scene hit test never reports it: what the hit test did find wins when it sits
-  // above the bar. Windows, their popups, X11 menus, and top or overlay panels do; background and bottom layer
-  // surfaces, a wallpaper, lie below it.
-  std::optional<TabHit> tabBarHitAt(const InputTargets& targets, double lx, double ly, const SurfaceHit& hit) {
-    const bool covered =
-        hit.view != nullptr || (hit.layer != nullptr ? overviewPassthroughLayer(hit.layer) : hit.surface != nullptr);
-    if (covered) {
+  std::optional<TabHit> tabBarHitAt(const InputTargets& targets, const SceneHit& hit) {
+    if (hit.node == nullptr || hit.node->type != WLR_SCENE_NODE_RECT) {
       return std::nullopt;
     }
-    const WorkspaceGroup* group = targets.desktop.workspaces.groupOn(targets.outputs.at(lx, ly));
+    const DesktopOutput* output = targets.outputs.at(hit.lx, hit.ly);
+    const auto& pads = targets.desktop.scratchpads.pads();
+    if (Workspace* scratchpad = pads.visibleWorkspaceOn(output)) {
+      if (auto tab = scratchpad->tabs().tabAt(hit.lx, hit.ly, hit.node)) {
+        return tab;
+      }
+    }
+    if (pads.modalOn(output)) {
+      return std::nullopt;
+    }
+    const WorkspaceGroup* group = targets.desktop.workspaces.groupOn(output);
     Workspace* workspace = group != nullptr ? group->active() : nullptr;
-    return workspace != nullptr ? workspace->tabs().tabAt(lx, ly) : std::nullopt;
+    return workspace != nullptr ? workspace->tabs().tabAt(hit.lx, hit.ly, hit.node) : std::nullopt;
   }
 
   std::optional<SurfacePoint>

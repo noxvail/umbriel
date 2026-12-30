@@ -18,6 +18,7 @@ extern "C" {
 struct clipped_region;
 struct wlr_buffer;
 struct wlr_scene_buffer;
+struct wlr_scene_node;
 struct wlr_scene_rect;
 struct wlr_scene_tree;
 
@@ -57,9 +58,10 @@ namespace umbriel {
   // an update, or moving the bar to another window, is cheap.
   class TabBar final : public ViewChromeAttachment {
   public:
-    TabBar(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels);
+    TabBar(wlr_scene_tree* parent, std::shared_ptr<TabLabelCache> labels, bool preview = false);
     ~TabBar() override;
 
+    bool ownsInput(const wlr_scene_node* node) const;
     void setModel(TabBarModel model);
     const TabBarModel& model() const { return m_model; }
     const TabBarStyle& style() const { return m_style; }
@@ -132,6 +134,7 @@ namespace umbriel {
     void destroySlot(Slot& slot);
 
     wlr_scene_tree* m_tree = nullptr;
+    wlr_scene_rect* m_input = nullptr;
     // Below the window's border, which covers the edge of a joined bar.
     wlr_scene_tree* m_attachedTree = nullptr;
     std::shared_ptr<TabLabelCache> m_labels;

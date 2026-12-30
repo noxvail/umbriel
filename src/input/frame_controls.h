@@ -13,6 +13,7 @@ namespace umbriel {
   class Cursor;
   class View;
   struct Keybind;
+  struct SceneHit;
   struct SsdFrameHit;
 
   // The title bars and borders drawn around windows, as the pointer uses them: hovered and held buttons, and the title
@@ -36,9 +37,9 @@ namespace umbriel {
       // The release belongs to the compositor.
       Swallowed,
     };
-    Press press(uint32_t timeMsec, uint32_t button);
+    Press press(uint32_t timeMsec, uint32_t button, const SceneHit& scene);
     // The window whose frame a press at the pointer would reach, or null.
-    View* pointedWindow() const;
+    View* pointedWindow(const SceneHit& scene) const;
     // A button of a frame is held down.
     bool holdsButton() const { return m_pressed.view != nullptr; }
     // The left button was released: runs the button under it when it is the one that was pressed.
@@ -53,7 +54,7 @@ namespace umbriel {
       SsdFramePart part = SsdFramePart::None;
     };
 
-    std::optional<SsdFrameHit> reachable() const;
+    std::optional<SsdFrameHit> reachable(const SceneHit& scene) const;
 
     Cursor& m_cursor;
     SessionContext m_session;

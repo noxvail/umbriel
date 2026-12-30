@@ -194,10 +194,11 @@ namespace umbriel {
   }
 
   std::optional<TiledEdges::Hit> TiledEdges::at(double lx, double ly) const {
-    const SurfaceHit pointed = m_targets.hitTest.viewAt(lx, ly);
-    if (tabBarHitAt(m_targets, lx, ly, pointed)) {
+    const SceneHit scene = m_targets.hitTest.sceneHitAt(lx, ly);
+    if (tabBarHitAt(m_targets, scene)) {
       return std::nullopt;
     }
+    const SurfaceHit pointed = m_targets.hitTest.viewAt(scene);
     const DesktopOutput* output = m_targets.outputs.at(lx, ly);
     double nodeX = 0;
     double nodeY = 0;
@@ -208,9 +209,6 @@ namespace umbriel {
     };
     const ScratchpadManager& scratchpads = m_targets.desktop.scratchpads;
     if (Workspace* workspace = scratchpads.pads().visibleWorkspaceOn(output)) {
-      if (workspace->tabs().tabAt(lx, ly)) {
-        return std::nullopt;
-      }
       if (const auto hit = onWorkspace(workspace, lx, ly, cover)) {
         return hit;
       }

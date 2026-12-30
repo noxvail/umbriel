@@ -11,7 +11,7 @@ namespace umbriel {
 
   class LayerSurface;
   struct InputTargets;
-  struct SurfaceHit;
+  struct SceneHit;
 
   // How input reads what a hit test found.
 
@@ -25,9 +25,7 @@ namespace umbriel {
   // the inert backdrop behind the filmstrip, so their clicks belong to the overview instead.
   bool overviewPassthroughLayer(const LayerSurface* layer);
   bool isXdgPopupSurface(wlr_surface* surface);
-  // The tab bar slot under a layout point on that output's active workspace, unless `hit` found something above the
-  // bar.
-  std::optional<TabHit> tabBarHitAt(const InputTargets& targets, double lx, double ly, const SurfaceHit& hit);
+  std::optional<TabHit> tabBarHitAt(const InputTargets& targets, const SceneHit& hit);
   // Where a layout point lies on `surface`, whether or not it is on top there. `scale` is the surface's units per
   // layout unit.
   std::optional<SurfacePoint>

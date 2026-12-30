@@ -79,23 +79,23 @@ namespace umbriel {
     }
   }
 
-  std::optional<SsdFrameHit> FrameControls::reachable() const {
+  std::optional<SsdFrameHit> FrameControls::reachable(const SceneHit& scene) const {
     if (m_targets.desktop.layers.exclusiveKeyboard() != nullptr
         || !m_targets.hold.none()
         || wlr_seat_pointer_has_grab(m_session.seat.seat())) {
       return std::nullopt;
     }
     // Scene hit testing lets covered chrome stay covered by windows and panels.
-    return m_targets.hitTest.ssdFrameAt(m_cursor.wlr()->x, m_cursor.wlr()->y);
+    return m_targets.hitTest.ssdFrameAt(scene);
   }
 
-  View* FrameControls::pointedWindow() const {
-    const auto hit = reachable();
+  View* FrameControls::pointedWindow(const SceneHit& scene) const {
+    const auto hit = reachable(scene);
     return hit ? hit->view : nullptr;
   }
 
-  FrameControls::Press FrameControls::press(uint32_t timeMsec, uint32_t button) {
-    const auto hit = reachable();
+  FrameControls::Press FrameControls::press(uint32_t timeMsec, uint32_t button, const SceneHit& scene) {
+    const auto hit = reachable(scene);
     if (!hit) {
       return Press::Missed;
     }

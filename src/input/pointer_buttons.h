@@ -17,6 +17,7 @@ namespace umbriel {
 
   class Cursor;
   class View;
+  struct SceneHit;
   struct SurfaceHit;
 
   // Decides who a button press belongs to, and sends its release the same way: overlays, binds, a running grab, the
@@ -52,7 +53,7 @@ namespace umbriel {
     bool duringDataDrag(uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     bool inOverview(const void* source, uint32_t timeMsec, uint32_t button, wl_pointer_button_state state);
     void release(uint32_t timeMsec, uint32_t button);
-    bool pressTabBar(uint32_t button, std::optional<WindowDrag> drag, const SurfaceHit& target);
+    bool pressTabBar(uint32_t button, std::optional<WindowDrag> drag, const SceneHit& scene);
     bool pressWindowDrag(uint32_t timeMsec, uint32_t button, WindowDrag drag, View* view);
     bool pressTiledEdge(uint32_t timeMsec, uint32_t button);
     void deliverPress(uint32_t timeMsec, uint32_t button, const SurfaceHit& target);
