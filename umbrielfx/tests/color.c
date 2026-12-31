@@ -1604,6 +1604,7 @@ static bool video_dmabuf(struct wlr_buffer* base, struct wlr_dmabuf_attributes* 
 }
 
 static void video_destroy(struct wlr_buffer* base) {
+  wlr_buffer_finish(base);
   struct video_test_buffer* video = wl_container_of(base, video, base);
   wlr_buffer_drop(video->storage);
 }
