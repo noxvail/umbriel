@@ -18,8 +18,10 @@
 #include "scene/screenshot_selection.h"
 #include "server/actions/navigation.h"
 #include "server/actions/targets.h"
+#include "server/buffer_protocols.h"
 #include "server/capture_scale_protocol.h"
 #include "server/drm_lease.h"
+#include "server/frame_pacing.h"
 #include "server/ipc.h"
 #include "server/output_region_capture_protocol.h"
 #include "server/permissions.h"
@@ -95,6 +97,11 @@ namespace umbriel {
                     lock->handleOutputPresent(shown, commitSeq, presented);
                   }
                 },
+            .prepare = [this](
+                           Output& target
+                       ) { return m_bufferProtocols->pacing().prepare(target.wlr(), target.fixedRefreshCadence()); },
+            .latched = [this](wlr_output* target) { m_bufferProtocols->pacing().latched(target); },
+            .timingSample = [this](wlr_output* target) { m_bufferProtocols->pacing().timingSample(target); },
             .sceneChanging =
                 [this](DesktopOutput& drawn) {
                   // Scene motion under a stationary cursor must reach the client before its next press.

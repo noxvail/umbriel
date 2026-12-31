@@ -69,6 +69,9 @@ namespace umbriel {
     if ((event->state->committed & WLR_OUTPUT_STATE_BUFFER) == 0 || event->state->buffer != self->m_buffer) {
       return;
     }
+    if (!event->state->tearing_page_flip) {
+      self->m_observer.m_latched(event->output);
+    }
     self->m_observer.m_surface.set(event->output->enabled ? self->m_surface.surface() : nullptr);
     self->m_observer.record(self->m_state, event->output->commit_seq);
     // A synchronous backend attempt can account for this built buffer only once.
@@ -76,8 +79,10 @@ namespace umbriel {
     wl_list_init(&self->m_commit.link);
   }
 
-  ScanoutObserver::ScanoutObserver(const DesktopOutput& output, const StateEvents& events)
-      : m_output(output), m_events(events), m_surface(output.wlr()),
+  ScanoutObserver::ScanoutObserver(
+      const DesktopOutput& output, const StateEvents& events, const std::function<void(wlr_output*)>& latched
+  )
+      : m_output(output), m_events(events), m_latched(latched), m_surface(output.wlr()),
         m_settleTimer(wl_event_loop_add_timer(output.wlr()->event_loop, onSettled, this)) {}
 
   ScanoutObserver::~ScanoutObserver() {

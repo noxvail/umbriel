@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 #include "server/dmabuf_implicit_barrier.h"
+#include "server/frame_pacing.h"
 #include "server/syncobj_acquire_barrier.h"
 #include "server/syncobj_bufferless_commit.h"
 #include "server/syncobj_superseded_release.h"
@@ -17,6 +18,7 @@ namespace umbriel {
   } // namespace
 
   BufferProtocols::BufferProtocols(wl_display* display, const wlr_backend* backend, wlr_renderer* renderer) {
+    m_pacing = std::make_unique<FramePacing>(display);
     if (!wlr_renderer_init_wl_shm(renderer, display)) {
       throw std::runtime_error("failed to initialize wl_shm");
     }

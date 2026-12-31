@@ -105,6 +105,9 @@ namespace umbriel {
     self = wl_container_of(listener, self, m_sessionActive);
     self->syncSessionActive();
     if (!self->m_session->active) {
+      for (const auto& output : self->m_outputs->all()) {
+        output->resetPresentationTiming();
+      }
       self->m_screenshots->cancel();
       self->m_permissions->suspendInputSharing();
     }

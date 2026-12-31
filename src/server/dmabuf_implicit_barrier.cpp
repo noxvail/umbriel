@@ -1,6 +1,7 @@
 #include "server/dmabuf_implicit_barrier.h"
 
 #include "output/scanout_surface.h"
+#include "server/frame_pacing.h"
 #include "server/syncobj_superseded_release.h"
 #include "wlr.h"
 
@@ -112,6 +113,7 @@ namespace umbriel {
       const uint32_t seq = lock->seq;
       delete lock;
       SyncobjSupersededRelease::scheduleAfterUnlock(watch->surface);
+      FramePacing::fenceReady(watch->surface, seq);
       // May apply the cached state, and with it every later one no other lock holds back.
       wlr_surface_unlock_cached(watch->surface, seq);
       return 0;

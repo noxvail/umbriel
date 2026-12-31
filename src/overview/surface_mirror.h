@@ -4,6 +4,7 @@
 #include <vector>
 #include <wayland-server-core.h>
 
+struct wlr_output;
 struct wlr_scene_buffer;
 struct wlr_scene_tree;
 struct wlr_surface;
@@ -33,6 +34,7 @@ namespace umbriel {
     SurfaceMirror(const SurfaceMirror&) = delete;
     SurfaceMirror& operator=(const SurfaceMirror&) = delete;
 
+    static wlr_output* pacingOutput(wlr_surface* surface);
     wlr_surface* surface() const { return m_surface; }
     // A new copy under `parent`, or null when the scene cannot allocate one. The copy is bilinear, continuously
     // sampled, and rejects input. Its content stays empty until the next sync(). A copy whose node the scene destroys

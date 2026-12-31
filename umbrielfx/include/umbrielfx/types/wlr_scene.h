@@ -161,6 +161,9 @@ struct wlr_scene {
 };
 
 /** A scene-graph node displaying a single surface. */
+struct wlr_output* umbrielfx_surface_frame_pacing_output(struct wlr_surface* surface);
+struct wlr_output* umbrielfx_surface_single_desktop_output(struct wlr_surface* surface);
+
 struct wlr_scene_surface {
   struct wlr_scene_buffer* buffer;
   struct wlr_surface* surface;

@@ -579,6 +579,23 @@ color_management_server_h = custom_target(
   output: 'color-management-v1-server-protocol.h',
   command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
 )
+pacing_protocols = []
+foreach name : ['fifo', 'commit-timing']
+  xml = wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging' / name / (name + '-v1.xml')
+  pacing_protocols += [
+    custom_target(name + '-server-header',
+      input: xml,
+      output: name + '-v1-server-protocol.h',
+      command: [wayland_scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+    ),
+    custom_target(name + '-protocol-code',
+      input: xml,
+      output: name + '-v1-protocol.c',
+      command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
+    ),
+  ]
+endforeach
+
 color_management_server_c = custom_target(
   'color-management-v1-server-protocol.c',
   input: wayland_protocols_dep.get_variable(pkgconfig: 'pkgdatadir') / 'staging/color-management/color-management-v1.xml',
@@ -1027,6 +1044,7 @@ core_sources = files(
   'src/config/config_watcher.cpp',
   'src/config/schema.cpp',
   'src/scene/background_effect.cpp',
+  'src/server/frame_pacing.cpp',
   'src/server/backend_manager.cpp',
   'src/server/buffer_protocols.cpp',
   'src/server/drm_lease.cpp',
@@ -1119,6 +1137,7 @@ core_sources = files(
   'src/output/output.cpp',
   'src/output/session_handoff.cpp',
   'src/output/scanout_surface.cpp',
+  'src/output/timing_probe.cpp',
   'src/output/output_zoom.cpp',
   'src/output/panel_profile.cpp',
   'src/output/hdr_metadata.cpp',
@@ -1423,6 +1442,7 @@ umbriel_core = static_library(
     xdg_shell_client_c,
     color_management_server_h,
     color_management_server_c,
+    pacing_protocols,
     ext_background_effect_server_h,
     ext_background_effect_server_c,
     overview_search_server_h,

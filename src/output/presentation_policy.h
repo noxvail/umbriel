@@ -63,7 +63,7 @@ namespace umbriel {
     bool recovering() const { return m_tearingRecovery.regularCommitPending(); }
 
     // Adds what the frame asks of its page flip to a built state, leaving out what the backend rejects.
-    [[nodiscard]] Flip stage(wlr_output_state& state, bool tearing);
+    [[nodiscard]] Flip stage(wlr_output_state& state, bool tearing, bool predicted);
     // Returns whether the flip switched adaptive sync.
     bool recordFrame(const Flip& flip, bool committed);
     void recordConfigured(bool committed);

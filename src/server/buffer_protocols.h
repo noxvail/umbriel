@@ -10,6 +10,7 @@ struct wlr_renderer;
 
 namespace umbriel {
 
+  class FramePacing;
   class DmabufImplicitBarrier;
   class SyncobjAcquireBarrier;
   class SyncobjBufferlessCommit;
@@ -29,11 +30,13 @@ namespace umbriel {
 
     // Watches the surfaces of `compositor`. Before anything else listens for new surfaces.
     void watch(wlr_compositor* compositor);
+    FramePacing& pacing() { return *m_pacing; }
     // Null when the renderer cannot import dmabufs.
     wlr_linux_dmabuf_v1* linuxDmabuf() const { return m_linuxDmabuf; }
 
   private:
     wlr_linux_dmabuf_v1* m_linuxDmabuf = nullptr;
+    std::unique_ptr<FramePacing> m_pacing;
     bool m_explicitSync = false;
     std::unique_ptr<SyncobjBufferlessCommit> m_bufferlessCommit;
     std::unique_ptr<SyncobjSupersededRelease> m_supersededRelease;

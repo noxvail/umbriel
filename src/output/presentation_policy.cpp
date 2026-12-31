@@ -134,13 +134,13 @@ namespace umbriel {
     );
   }
 
-  PresentationPolicy::Flip PresentationPolicy::stage(wlr_output_state& state, bool tearing) {
+  PresentationPolicy::Flip PresentationPolicy::stage(wlr_output_state& state, bool tearing, bool predicted) {
     Flip flip;
     flip.hasBuffer = (state.committed & WLR_OUTPUT_STATE_BUFFER) != 0;
     if (!flip.hasBuffer) {
       return flip;
     }
-    if (m_vrrPending) {
+    if (m_vrrPending && !predicted) {
       stageVrr(state, flip);
     }
     // Async page flips cannot change VRR_ENABLED.

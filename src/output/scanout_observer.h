@@ -4,8 +4,10 @@
 #include "output/scanout_surface.h"
 
 #include <cstdint>
+#include <functional>
 #include <wayland-server-core.h>
 
+struct wlr_output;
 struct wlr_buffer;
 struct wlr_output_state;
 
@@ -35,7 +37,9 @@ namespace umbriel {
       wl_listener m_commit{};
     };
 
-    ScanoutObserver(const DesktopOutput& output, const StateEvents& events);
+    ScanoutObserver(
+        const DesktopOutput& output, const StateEvents& events, const std::function<void(wlr_output*)>& latched
+    );
     ~ScanoutObserver();
 
     ScanoutObserver(const ScanoutObserver&) = delete;
@@ -51,6 +55,7 @@ namespace umbriel {
 
     const DesktopOutput& m_output;
     const StateEvents& m_events;
+    const std::function<void(wlr_output*)>& m_latched;
     DirectScanoutTracker m_tracker;
     ScanoutSurface m_surface;
     wl_event_source* m_settleTimer;

@@ -40,7 +40,7 @@ namespace umbriel {
             *this, m_settings, desktop.content(), session.state, backend.tearing,
             [this] { return m_hooks.visibleOverlay(); }
         ),
-        m_scanout(*this, session.events),
+        m_scanout(*this, session.events, m_hooks.latched),
         m_cursorPlane(*this, [this](const wlr_output* recorded) { return m_hooks.cursorRecorded(recorded); }),
         m_retry(*this), m_configured(
                             *this, m_settings, m_color, m_presentation, backend.device,
@@ -88,6 +88,7 @@ namespace umbriel {
   }
 
   Output::~Output() {
+    resetTimingProbe();
     m_scene.clock.remove(&m_zoom);
     if (m_frame.link.next != nullptr) {
       wl_list_remove(&m_frame.link);
@@ -151,6 +152,9 @@ namespace umbriel {
     }
     abandonReveal();
     const ConfiguredState::Result result = m_configured.apply(stageGeometry);
+    if (result == ConfiguredState::Result::Committed) {
+      resetPresentationTiming();
+    }
     if (result == ConfiguredState::Result::Committed && !wlr()->enabled) {
       m_scratch.outputDisabled();
     }
@@ -259,6 +263,7 @@ namespace umbriel {
   }
 
   void Output::backendModeChanged() {
+    resetPresentationTiming();
     markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
     m_hooks.stateChanged(*this);
   }
@@ -409,7 +414,16 @@ namespace umbriel {
       return;
     }
 
-    const FrameResult result = drawFrame(plan);
+    const std::optional<bool> deferred = m_configured.takeDeferred();
+    const bool configure = deferred || m_color.transitionPending();
+    plan.predicted = !configure
+        && !plan.tearing
+        && !(m_settings.allowTearing() && m_presentation.vrrActive())
+        && m_hooks.prepare(*this);
+    const FrameResult result = drawFrame(plan, configure, deferred.value_or(false));
+    if (plan.predicted && (m_presentation.vrrPending() || m_color.transitionPending())) {
+      refreshFrame();
+    }
     // Screencopy drops its lock inside the commit; image-copy sessions ask for the release frame when they end.
     m_captures.releaseUnused();
     // A request_state that arrived mid-commit is applied now that we're out of it.
@@ -427,7 +441,7 @@ namespace umbriel {
     wlr_scene_output_send_frame_done(sceneOutput(), &now);
   }
 
-  Output::FrameResult Output::drawFrame(const FramePlan& plan) {
+  Output::FrameResult Output::drawFrame(const FramePlan& plan, bool configure, bool stageGeometry) {
     // Capture may turn a hardware plane transition into real scene damage.
     const bool cursorMoved = m_cursorPlane.sample();
     const bool redraw = wlr_scene_output_needs_redraw(sceneOutput());
@@ -437,9 +451,7 @@ namespace umbriel {
     }
     // HDR transitions and page-flip-deferred applies both run at the frame boundary
     // after the previous flip has completed.
-    const std::optional<bool> deferred = m_configured.takeDeferred();
-    if (deferred || m_color.transitionPending()) {
-      const bool stageGeometry = deferred.value_or(false);
+    if (configure) {
       m_committingFrame = true;
       const ConfiguredState::Result result = applyConfigured(stageGeometry);
       m_committingFrame = false;
@@ -520,7 +532,7 @@ namespace umbriel {
     }
 
     const bool gammaStaged = m_color.gammaPending() && m_color.stageGamma(state);
-    const PresentationPolicy::Flip flip = m_presentation.stage(state, plan.tearing);
+    const PresentationPolicy::Flip flip = m_presentation.stage(state, plan.tearing, plan.predicted);
     bool committed = false;
     {
       UMBRIEL_ZONE("Output::commitState");
@@ -530,6 +542,7 @@ namespace umbriel {
     wlr_output_state_finish(&state);
 
     if (m_presentation.recordFrame(flip, committed)) {
+      resetPresentationTiming();
       m_hooks.advertisedChanged();
     }
     if (committed && gammaStaged) {
@@ -642,7 +655,34 @@ namespace umbriel {
       );
     }
     m_hooks.presented(*this, event.commit_seq, event.presented);
-    if (m_presentation.presented(event) && event.presented) {
+    if (!m_presentation.presented(event)) {
+      return;
+    }
+    m_presentedCommit = event.commit_seq;
+    const auto timestamp = event.presented
+        ? static_cast<uint64_t>(event.when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event.when.tv_nsec)
+        : 0;
+    constexpr uint32_t required =
+        WLR_OUTPUT_PRESENT_VSYNC | WLR_OUTPUT_PRESENT_HW_CLOCK | WLR_OUTPUT_PRESENT_HW_COMPLETION;
+    const bool hardware = event.presented && (event.flags & required) == required;
+    const bool vrr = m_presentation.vrrActive();
+    m_fixedCadence = FixedRefreshCadence::fromFeedback(
+        timestamp, event.refresh > 0 ? event.refresh : 0, event.presented, hardware, vrr
+    );
+#if UMBRIEL_HAS_DRM_BACKEND
+    const auto* mode = wlr()->current_mode;
+    if (vrr
+        && hardware
+        && !m_presentation.lastCommitTearing()
+        && mode
+        && mode->refresh == wlr()->refresh
+        && wlr_output_is_drm(wlr())) {
+      m_vrrPresentation.record(timestamp, event.refresh, mode->refresh);
+    } else {
+      m_vrrPresentation.invalidate();
+    }
+#endif
+    if (event.presented) {
       m_cursorPlane.presented(
           static_cast<uint64_t>(event.when.tv_sec) * 1000 + static_cast<uint64_t>(event.when.tv_nsec) / 1'000'000
       );

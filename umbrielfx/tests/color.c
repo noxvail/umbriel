@@ -10,6 +10,7 @@
 #include "umbrielfx/types/scene/shadow.h"
 
 #include <wlr/interfaces/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/util/transform.h>
 
 static bool submit_solid_frame(struct wlr_render_pass* pass, int width, int height, float red) {
@@ -4435,12 +4436,32 @@ static bool test_blur_region_coverage(struct fixture* fixture, bool optimized, b
   return check(ok, "client region and panel coverage agree independently of alpha cutoff");
 }
 
+static bool test_pacing_outputs(void) {
+  struct wlr_surface surface = {0};
+  wl_list_init(&surface.current_outputs);
+  struct wlr_output desktop = {.enabled = true, .data = &surface};
+  struct wlr_output mirror = {.enabled = true};
+  struct wlr_surface_output first = {.output = &desktop};
+  struct wlr_surface_output second = {.output = &mirror};
+  wl_list_insert(&surface.current_outputs, &second.link);
+  bool ok = check(!umbrielfx_surface_single_desktop_output(&surface), "capture alone has no desktop cadence");
+  wl_list_insert(&surface.current_outputs, &first.link);
+  ok = check(umbrielfx_surface_single_desktop_output(&surface) == &desktop, "ignore window capture") && ok;
+  mirror.data = &surface;
+  ok = check(!umbrielfx_surface_single_desktop_output(&surface), "two displays disable prediction") && ok;
+  second.suspended = true;
+  return check(umbrielfx_surface_single_desktop_output(&surface) == &desktop, "ignore suspended outputs") && ok;
+}
+
 int main(int argc, char* argv[]) {
   if (argc != 2) {
     fprintf(stderr, "usage: %s CASE\n", argv[0]);
     return EXIT_FAILURE;
   }
 
+  if (strcmp(argv[1], "pacing-outputs") == 0) {
+    return test_pacing_outputs() ? EXIT_SUCCESS : EXIT_FAILURE;
+  }
   if (strcmp(argv[1], "hdr-white-point-math") == 0) {
     return test_hdr_white_point_math() ? EXIT_SUCCESS : EXIT_FAILURE;
   }

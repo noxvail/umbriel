@@ -43,6 +43,9 @@ namespace umbriel {
     // A frame that carries the scene was committed, and what became of a commit.
     std::function<void(DesktopOutput&, uint32_t commitSeq)> committed;
     std::function<void(DesktopOutput&, uint32_t commitSeq, bool presented)> presented;
+    std::function<bool(Output&)> prepare;
+    std::function<void(wlr_output*)> latched;
+    std::function<void(wlr_output*)> timingSample;
     // The scene on the output is about to be drawn differently.
     std::function<void(DesktopOutput&)> sceneChanging;
     // A frame has been handled, whether or not anything had to be drawn.
@@ -77,6 +80,10 @@ namespace umbriel {
     static Output* from(DesktopOutput* output) { return static_cast<Output*>(output); }
 
     const OutputSettings& settings() const { return m_settings; }
+    FixedRefreshCadence fixedRefreshCadence() const;
+    uint64_t earliestVrrPresentation(uint64_t now) const;
+    bool requestTimingSample(uint64_t now, uint64_t target);
+    void resetPresentationTiming();
     OutputColor& color() { return m_color; }
     const OutputColor& color() const { return m_color; }
     PresentationPolicy& presentation() { return m_presentation; }
@@ -133,6 +140,7 @@ namespace umbriel {
       uint64_t nowMsec = 0;
       bool animating = false;
       bool tearing = false;
+      bool predicted = false;
       OutputEffects::Frame effects{};
     };
     enum class FrameResult : uint8_t {
@@ -153,7 +161,7 @@ namespace umbriel {
     static void onDestroy(wl_listener* listener, void* data);
 
     void handleFrame();
-    FrameResult drawFrame(const FramePlan& plan);
+    FrameResult drawFrame(const FramePlan& plan, bool configure, bool stageGeometry);
     bool deferCursorMove(const FramePlan& plan) const;
     bool renderFrame(const FramePlan& plan, bool redraw);
     void followUp(const FramePlan& plan, bool failed);
@@ -183,6 +191,21 @@ namespace umbriel {
     OutputZoom m_zoom;
     CaptureFrames m_captures;
     PresentationPlot m_plot;
+    FixedRefreshCadence m_fixedCadence;
+    VrrPresentation m_vrrPresentation;
+    struct TimingProbe {
+      int fd = -1;
+      wl_event_source* source = nullptr;
+      uint64_t sequence = 0;
+      uint64_t expected = 0;
+      uint32_t commit = 0;
+    } m_timingProbe;
+    bool openTimingProbe();
+    static int onTimingSample(int fd, uint32_t mask, void* data);
+    bool acceptTimingSample(uint64_t timestamp);
+    std::optional<uint32_t> m_presentedCommit;
+    bool presentationStable() const;
+    void resetTimingProbe();
     bool m_handlingFrame = false;
     bool m_committingFrame = false;
     std::optional<Mode> m_deferredMode; // requested while a frame was being committed
