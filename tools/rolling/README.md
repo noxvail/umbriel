@@ -64,6 +64,8 @@ Run `just format` and inspect the diff. Run `just check-deps`, `just test-workfl
 
 Run `python3 -B tools/rolling/test_trial.py` for synthetic checks. Build the feedback client in the development shell with `bash tools/rolling/build-client.sh "$dir/feedback"`. Read `python3 tools/rolling/trial.py --help` before using a separate active VT. Use only a trusted foreground client. Log the existing session VT and keep a recovery path. Measure the unchanged daily build again at the end. Require native matched trials and a session smoke test before promotion. Inspect metadata separately from performance. Leave all overrides unset by default.
 
+For a deterministic fixed-refresh probe with a positive render budget, use `--require-majority delayed` when the client submits early enough. Use `--require-majority fallbacks` to exercise the short-slack path. The runner records both counter snapshots in `timing.json` even when the path check fails. Report all attempts and their counters. A few delayed frames in a run dominated by fallbacks cannot establish a latency benefit. With VRR enabled, verify bypasses and zero delayed frames.
+
 Keep the candidate alongside any busy checkout. When the owner has released the rolling worktree and the candidate has passed, use the original shell variables and recheck both tips. Git will refuse to move a branch checked out elsewhere.
 
 ```bash

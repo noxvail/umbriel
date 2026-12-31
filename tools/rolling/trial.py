@@ -106,9 +106,16 @@ def verify(args, before, after, report):
     for key in ("settings", "surface"):
         check(before[key] == after[key], f"{key} changed")
     if args.late_ms:
-        delayed = [state["output"]["late_composition"]["delayed"] for state in (before, after)]
-        check(delayed[1] == delayed[0] if args.vrr else delayed[1] > delayed[0],
-              "unexpected late composition activity")
+        first, last = (state["output"]["late_composition"] for state in (before, after))
+        counts = {key: last[key] - first[key] for key in ("delayed", "fallbacks", "bypasses")}
+        check(min(counts.values()) >= 0, "late composition counters reset")
+        if args.vrr:
+            check(counts["delayed"] == 0 and counts["bypasses"] > 0, "missing VRR bypass")
+        elif args.require_majority:
+            check(2 * counts[args.require_majority] > sum(counts.values()),
+                  f"expected a majority of {args.require_majority}, observed {counts}")
+        else:
+            check(counts["delayed"] > 0, "no delayed composition")
     window = report["window"]
     target = before["window"]
     check(target["id"] == after["window"]["id"] == window["id"] and
@@ -229,6 +236,9 @@ def collect(args, home, env, server, device):
             (home / "diag.json").write_text(json.dumps(report))
         check(client.poll() is None, "probe exited")
         after = snapshot(query, args, client.pid)
+        if args.late_ms:
+            timing = [state["output"]["late_composition"] for state in (before, after)]
+            (home / "timing.json").write_text(json.dumps(timing, indent=2))
         verify(args, before, after, report)
         return dict(cost=cost, before=before, after=after, diag=report, start_ns=start, end_ns=end,
                     exe=str(exe), pid=server.pid, socket=str(ipc), libraries=libs)
@@ -290,6 +300,8 @@ if __name__ == "__main__":
     parser.add_argument("--white", type=int, choices=[40, 203], default=40)
     parser.add_argument("--late-ms", type=int, choices=[0, 1, 2], default=0)
     parser.add_argument("--vrr", action="store_true")
+    parser.add_argument("--require-majority", choices=["delayed", "fallbacks"],
+                        help="require this path in more than half the fixed-refresh scheduling decisions")
     parser.add_argument("--max", type=float)
     parser.add_argument("--max-fall", type=float)
     parser.add_argument("--min", type=float)
@@ -298,6 +310,8 @@ if __name__ == "__main__":
     parser.add_argument("--results", required=True, help="existing private directory outside Git")
     parser.add_argument("client", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.require_majority and (not args.late_ms or args.vrr):
+        parser.error("--require-majority needs a positive --late-ms and fixed refresh")
     check(30 <= args.seconds <= 600 and 1 <= args.warmup <= 120, "invalid duration")
     args.hdr = {}
     for key in ("max", "max_fall", "min"):

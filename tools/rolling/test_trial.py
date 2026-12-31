@@ -12,8 +12,10 @@ from trial import config, snapshot, verify
 
 class Trial(unittest.TestCase):
     def setUp(self):
+        self.counters = dict(budget_ms=1, delayed=0, fallbacks=0, bypasses=0)
         self.plan = SimpleNamespace(output="DP-1", model="panel", app_id="test", role="subsurface",
-                                    vrr=False, late_ms=0, hdr={}, white=40, seconds=45, results="test")
+                                    vrr=False, late_ms=0, hdr={}, white=40, seconds=45, results="test",
+                                    require_majority=None)
         self.surface = dict(surface_id=12, role="subsurface", width=3840, height=2160)
         settings = tomllib.loads(config(self.plan))
         self.responses = {
@@ -50,13 +52,38 @@ class Trial(unittest.TestCase):
         self.plan.role = self.surface["role"] = "root"
         self.plan.vrr = True
         self.plan.late_ms = 1
-        self.responses["outputs"][0].update(adaptive_sync=True, late_composition=dict(budget_ms=1, delayed=0))
+        self.responses["outputs"][0].update(adaptive_sync=True, late_composition=self.counters)
         self.window["buffers"] = self.window["subsurfaces"].pop()["buffers"]
         self.output["vrr_presents"] = self.output["presentations"]["events"]
         before = self.capture()
         after = copy.deepcopy(before)
+        with self.assertRaises(ValueError):
+            verify(self.plan, before, after, self.report)
+        after["output"]["late_composition"]["bypasses"] = 9000
         verify(self.plan, before, after, self.report)
         after["output"]["late_composition"]["delayed"] = 1
+        with self.assertRaises(ValueError):
+            verify(self.plan, before, after, self.report)
+
+    def test_count_effective_scheduling_decisions(self):
+        self.plan.late_ms = 1
+        self.responses["outputs"][0]["late_composition"] = self.counters
+        before = self.capture()
+        after = copy.deepcopy(before)
+        counters = after["output"]["late_composition"]
+        self.plan.require_majority = "delayed"
+        counters.update(delayed=1, fallbacks=7680)
+        with self.assertRaises(ValueError):
+            verify(self.plan, before, after, self.report)
+        self.plan.require_majority = "fallbacks"
+        verify(self.plan, before, after, self.report)
+        counters.update(delayed=4000, fallbacks=4000)
+        with self.assertRaises(ValueError):
+            verify(self.plan, before, after, self.report)
+        counters.update(delayed=4001)
+        self.plan.require_majority = "delayed"
+        verify(self.plan, before, after, self.report)
+        counters.update(bypasses=-1)
         with self.assertRaises(ValueError):
             verify(self.plan, before, after, self.report)
 
@@ -128,7 +155,7 @@ class Trial(unittest.TestCase):
         self.assertEqual(setting["hdr_max_average_luminance"], 300)
         with self.assertRaises(ValueError):
             self.capture()
-        self.responses["outputs"][0]["late_composition"] = dict(budget_ms=2, delayed=0)
+        self.responses["outputs"][0]["late_composition"] = dict(self.counters, budget_ms=2)
         with self.assertRaises(ValueError):
             self.capture()
         self.responses["color"]["outputs"][0]["hdr_luminance"] = dict(
