@@ -400,6 +400,19 @@ namespace umbriel {
             "  supported transfer functions: {}; primaries: {}", joinNames(output.at("supported_transfer_functions")),
             joinNames(output.at("supported_primaries"))
         );
+        if (output.contains("hdr_luminance") && output.at("hdr_luminance").is_object()) {
+          const auto& luminance = output.at("hdr_luminance");
+          const auto& source = luminance.at("source");
+          std::println(
+              "  HDR luminance: {} to {} cd/m2 ({} / {}); MaxFALL: {} ({}{})", luminance.value("min", 0.0),
+              luminance.value("max", 0.0), source.value("min", "none"), source.value("max", "none"),
+              luminance.value("max_fall", 0.0), source.value("max_fall", "none"),
+              luminance.value("max_fall_capped", false) ? ", capped at the peak" : ""
+          );
+          if (luminance.value("min_rejected", false)) {
+            std::println("  Ignored HDR minimum at or above the peak");
+          }
+        }
         if (output.at("mastering_luminance").is_object()) {
           const auto& luminance = output.at("mastering_luminance");
           std::println(

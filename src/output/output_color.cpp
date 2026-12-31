@@ -33,7 +33,7 @@ namespace umbriel {
       DesktopOutput& output, const OutputSettings& settings, const OutputContent& content, const OutputBackend& backend
   )
       : m_output(output), m_settings(settings), m_content(content), m_backend(backend),
-        m_hdrMetadata(hdrStaticMetadataForOutput(output.wlr())) {}
+        m_edidHdrMetadata(hdrStaticMetadataForOutput(output.wlr())) {}
 
   bool OutputColor::hdrRequested() const {
     if (View* view = m_content.focused(m_output)) {
@@ -62,6 +62,8 @@ namespace umbriel {
   bool OutputColor::tenBitActive() const {
     return deriveTenBitSdrActive(m_output.wlr()->enabled, hdrActive(), m_output.wlr()->render_format);
   }
+
+  HdrLuminance OutputColor::hdrLuminance() const { return resolveHdrLuminance(m_edidHdrMetadata, m_settings.rule()); }
 
   float OutputColor::sdrWhite() const { return m_runtimeSdrWhite.value_or(m_settings.sdrWhite()); }
 
@@ -161,6 +163,14 @@ namespace umbriel {
   }
 
   bool OutputColor::prepare() {
+    const auto luminance = hdrLuminance();
+    if (luminance.rejectedMin && luminance.rejectedMin != m_warnedMin) {
+      kLog.warn(
+          "output '{}': ignoring HDR minimum {} cd/m2 at or above peak {} cd/m2", m_output.wlr()->name,
+          *luminance.rejectedMin, luminance.metadata->maxLuminance
+      );
+    }
+    m_warnedMin = luminance.rejectedMin;
     // Never force from the routine re-apply path: the profile's key carries the file's mtime and the EDID fingerprint,
     // so only real changes re-read and rebuild. Force stays reserved for the mode-change path.
     if (m_panel.update(m_output.wlr(), m_settings.rule(), *m_backend.device.renderer(), false)) {
@@ -190,7 +200,7 @@ namespace umbriel {
     } else if (!m_backend.device.renderer()->features.output_color_transform) {
       request.failure = "renderer lacks FP16 output transform";
     } else {
-      request.description = makeHdrOutputDescription(live.default_primaries, m_hdrMetadata);
+      request.description = makeHdrOutputDescription(live.default_primaries, hdrLuminance());
       request.describable = wlr_output_state_set_image_description(&state, &request.description);
       if (!request.describable) {
         request.failure = "failed to stage HDR image description";
@@ -295,7 +305,7 @@ namespace umbriel {
     wlr_output_state_init(&state);
     state.allow_reconfiguration = true;
     wlr_output_state_set_color_transform(&state, nullptr);
-    const auto description = makeHdrOutputDescription(live.default_primaries, m_hdrMetadata);
+    const auto description = makeHdrOutputDescription(live.default_primaries, hdrLuminance());
     if (wlr_output_state_set_image_description(&state, &description)) {
       m_hdrAvailable =
           selectHdrRenderFormat(live.render_format, [&](uint32_t format) {

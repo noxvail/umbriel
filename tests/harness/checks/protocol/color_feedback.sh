@@ -151,6 +151,21 @@ if ! jq -en --argjson before "$changed" --argjson after "$unchanged" '
 fi
 assert_preferred_identity "$CLIENT_LOG" 2
 
+"$UMBRIEL" config set output.HEADLESS-1.hdr_max_luminance 800 > /dev/null
+"$UMBRIEL" color --json | jq -e '.outputs[0].hdr_luminance.max == 800' > /dev/null
+overridden=$(snapshot overridden)
+assert_sdr_descriptions
+if ! jq -en --argjson before "$unchanged" --argjson after "$overridden" '
+  $after.output_changes == $before.output_changes and $after.preferred_changes == $before.preferred_changes
+' > /dev/null; then
+  echo "HDR limits notified an SDR client: before=$unchanged after=$overridden"
+  exit 1
+fi
+"$CLIENT" compound v1 probe > "$UMBRIEL_RUNTIME_DIR/color-feedback-override.log" 2>&1
+assert_sdr_descriptions "$UMBRIEL_RUNTIME_DIR/color-feedback-override.log" 9
+"$UMBRIEL" config unset output.HEADLESS-1.hdr_max_luminance > /dev/null
+"$UMBRIEL" color --json | jq -e '.outputs[0].hdr_luminance == null' > /dev/null
+
 for version in v1 v2 v3; do
   log="$UMBRIEL_RUNTIME_DIR/native-windows-scrgb-$version.log"
   "$CLIENT" windows-scrgb "$version" > "$log" 2>&1

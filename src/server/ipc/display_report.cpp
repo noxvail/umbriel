@@ -357,6 +357,19 @@ namespace umbriel {
         };
         entry["panel_transfer"] = panelTransferName(panel->transfer);
       }
+      entry["hdr_luminance"] = nullptr;
+      const auto luminance = output->color().hdrLuminance();
+      if (const auto& metadata = luminance.metadata) {
+        entry["hdr_luminance"] = {
+            {"min", metadata->minLuminance},
+            {"max", metadata->maxLuminance},
+            {"max_fall", metadata->maxFrameAverageLuminance},
+            {"max_fall_capped", luminance.maxFallCapped},
+            {"min_rejected", luminance.rejectedMin.has_value()},
+            {"source",
+             {{"min", luminance.minSource}, {"max", luminance.maxSource}, {"max_fall", luminance.maxFallSource}}},
+        };
+      }
       entry["mastering_display_primaries"] = nullptr;
       entry["mastering_luminance"] = nullptr;
       if (description != nullptr) {

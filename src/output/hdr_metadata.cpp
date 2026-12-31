@@ -1,8 +1,11 @@
 #include "output/hdr_metadata.h"
 
+#include "config/outputs.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <memory>
 
 extern "C" {
@@ -136,24 +139,64 @@ namespace umbriel {
       return std::nullopt;
     }
 
-    HdrStaticMetadata metadata{
+    return HdrStaticMetadata{
         .minLuminance = finiteRange(source->desired_content_min_luminance, 6.5535),
         .maxLuminance = std::round(finiteRange(source->desired_content_max_luminance, 65535.0)),
         .maxFrameAverageLuminance = std::round(finiteRange(source->desired_content_max_frame_avg_luminance, 65535.0)),
     };
-    if (metadata.maxLuminance > 0.0) {
-      metadata.maxFrameAverageLuminance = std::min(metadata.maxFrameAverageLuminance, metadata.maxLuminance);
+  }
+
+  HdrLuminance resolveHdrLuminance(const std::optional<HdrStaticMetadata>& edid, const OutputRule* rule) {
+    HdrLuminance result;
+    if (!edid && (!rule || (!rule->hdrMinLuminance && !rule->hdrMaxLuminance && !rule->hdrMaxAverageLuminance))) {
+      return result;
     }
-    return metadata;
+
+    auto& metadata = result.metadata.emplace(edid.value_or(HdrStaticMetadata{}));
+    if (metadata.minLuminance > 0.0) {
+      result.minSource = "edid";
+    }
+    if (metadata.maxLuminance > 0.0) {
+      result.maxSource = "edid";
+    }
+    if (metadata.maxFrameAverageLuminance > 0.0) {
+      result.maxFallSource = "edid";
+    }
+    if (rule && rule->hdrMaxLuminance) {
+      metadata.maxLuminance = std::round(*rule->hdrMaxLuminance);
+      result.maxSource = "config";
+    }
+    if (rule && rule->hdrMaxAverageLuminance) {
+      metadata.maxFrameAverageLuminance = std::round(*rule->hdrMaxAverageLuminance);
+      result.maxFallSource = "config";
+    }
+    if (rule && rule->hdrMinLuminance) {
+      metadata.minLuminance = std::round(*rule->hdrMinLuminance * 10000.0) / 10000.0;
+      result.minSource = "config";
+    }
+    if (metadata.maxLuminance > 0.0) {
+      const auto belowPeak = [&](double minimum) {
+        return std::round(minimum * 10000.0) < metadata.maxLuminance * 10000.0;
+      };
+      if (!belowPeak(metadata.minLuminance)) {
+        result.rejectedMin = metadata.minLuminance;
+        metadata.minLuminance = edid && belowPeak(edid->minLuminance) ? edid->minLuminance : 0.0;
+        result.minSource = metadata.minLuminance > 0.0 ? "edid" : "none";
+      }
+      if (metadata.maxFrameAverageLuminance > metadata.maxLuminance) {
+        result.maxFallCapped = true;
+        metadata.maxFrameAverageLuminance = metadata.maxLuminance;
+      }
+    }
+    return result;
   }
 
   std::optional<HdrStaticMetadata> hdrStaticMetadataForOutput(wlr_output* output) {
     return hdrStaticMetadataFromEdid(edidBlobForOutput(output));
   }
 
-  wlr_output_image_description makeHdrOutputDescription(
-      const wlr_color_primaries* displayPrimaries, const std::optional<HdrStaticMetadata>& metadata
-  ) {
+  wlr_output_image_description
+  makeHdrOutputDescription(const wlr_color_primaries* displayPrimaries, const HdrLuminance& luminance) {
     wlr_color_primaries targetPrimaries{};
     if (displayPrimaries != nullptr && validDisplayPrimaries(*displayPrimaries)) {
       targetPrimaries = *displayPrimaries;
@@ -161,7 +204,15 @@ namespace umbriel {
       wlr_color_primaries_from_named(&targetPrimaries, WLR_COLOR_NAMED_PRIMARIES_BT2020);
     }
 
-    const double minLuminance = metadata ? metadata->minLuminance : 0.0;
+    const auto& metadata = luminance.metadata;
+    double minLuminance = metadata ? metadata->minLuminance : 0.0;
+    // wlroots truncates to 0.0001 cd/m² units for DRM. A rounded override such as 0.0003 can land one ULP low.
+    if (luminance.minSource == "config") {
+      const double units = minLuminance * 10000.0;
+      if (units < std::round(units)) {
+        minLuminance = std::nextafter(minLuminance, std::numeric_limits<double>::infinity());
+      }
+    }
     const double maxLuminance = metadata ? metadata->maxLuminance : 0.0;
     const double maxFrameAverageLuminance = metadata ? metadata->maxFrameAverageLuminance : 0.0;
     return {

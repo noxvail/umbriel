@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -150,6 +151,29 @@ namespace umbriel {
       target.colorProfileMtime = stamp;
     }
 
+    registry::Field<OutputRule> hdrLuminanceField(
+        std::string_view key, double minimum, double maximum, std::optional<double> OutputRule::* member
+    ) {
+      return registry::custom<OutputRule>(
+          key, registry::KeyDescription("float").withRange(minimum, maximum),
+          [=](const toml::node& node, const std::string& path, OutputRule& target, registry::ReadContext&) {
+            const auto value = node.value<double>();
+            if (node.is_boolean() || !value || !std::isfinite(*value)) {
+              warnAt(node.source(), "ignoring {} (expected finite number)", path);
+              return;
+            }
+            const auto used = std::clamp(*value, minimum, maximum);
+            if (used != *value) {
+              warnAt(node.source(), "{} = {} out of range, clamped to {}", path, *value, used);
+            }
+            target.*member = used;
+          },
+          [=](const OutputRule& rule) {
+            return rule.*member ? nlohmann::ordered_json(*(rule.*member)) : nlohmann::ordered_json();
+          }
+      );
+    }
+
     const registry::Fields<OutputRule>& outputFields() {
       using registry::boolean;
       using registry::custom;
@@ -252,6 +276,9 @@ namespace umbriel {
           registry::choice("vrr", &O::vrr, outputVrrModes()),
           registry::choice("hdr", &O::hdr, hdrModes()),
           registry::real("sdr_white", 40.0, 1000.0, &O::sdrWhite),
+          hdrLuminanceField("hdr_max_luminance", 1.0, 10000.0, &O::hdrMaxLuminance),
+          hdrLuminanceField("hdr_max_average_luminance", 1.0, 10000.0, &O::hdrMaxAverageLuminance),
+          hdrLuminanceField("hdr_min_luminance", 0.0, 6.5535, &O::hdrMinLuminance),
           registry::choice(
               "sdr_transfer", &O::sdrTransfer,
               {{.name = "gamma22", .value = SdrTransfer::Gamma22}, {.name = "srgb", .value = SdrTransfer::Srgb}}

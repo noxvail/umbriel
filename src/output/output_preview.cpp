@@ -31,6 +31,9 @@ namespace umbriel {
           "vrr",
           "hdr",
           "sdr_white", // SDR reference white is independent of panel luminance metadata.
+          "hdr_max_luminance",
+          "hdr_max_average_luminance",
+          "hdr_min_luminance",
           "sdr_transfer",
           "color_profile",
           "sdr_gamut",

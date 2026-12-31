@@ -155,11 +155,25 @@ Windows scRGB uses absolute brightness: a linear sample of 1.0 represents 80 cd/
 
 Some native Wayland Proton builds require `PROTON_ENABLE_WAYLAND=1` and `DXVK_HDR=1` before they publish HDR metadata. Proton variants differ, so follow the selected runtime's documentation and fully restart Steam after changing session environment values.
 
-On a native DRM output, Umbriel reads the display's CTA HDR static metadata from its EDID. The display primaries, desired minimum and maximum content luminance, and desired maximum frame-average luminance are included in the BT.2020 PQ output description. This gives the display a valid mastering range, MaxCLL, and MaxFALL for its own tone mapping. Umbriel leaves any value omitted by the EDID undefined instead of guessing a brightness that may be wrong for the panel. Nested and virtual outputs have no display EDID, so their luminance metadata remains undefined.
+On a native DRM output, Umbriel reads the CTA HDR static metadata from the display's EDID. The BT.2020 PQ output description carries the display primaries, the mastering range, the maximum content light level (MaxCLL) and the maximum frame-average light level (MaxFALL). Missing luminance values remain undefined by default. Nested and virtual outputs have no display EDID.
 
-These display limits describe the target color volume independently of `sdr_white`, which describes SDR reference white within the HDR encoding.
+Use these optional keys to correct missing or inaccurate values for one output. The example values are illustrative. Use data for your panel and its current picture mode. An override stays in effect across picture mode changes. Remove a key to follow the EDID again.
 
-Run `umbriel color` to inspect the metadata in the active output description. The JSON form reports `mastering_display_primaries`, `mastering_luminance`, `max_cll`, and `max_fall` for each output. Its `transfer_function` and `primaries` fields describe the same HDR image description, so both read `"none"` while no HDR encoding is active. For surfaces with explicit primary coordinates, `primaries` reports `"custom"`.
+```toml
+[output.DP-1]
+hdr = "on"
+hdr_max_luminance = 1000          # cd/m², from 1 to 10000
+hdr_max_average_luminance = 250   # cd/m², from 1 to 10000
+hdr_min_luminance = 0.0005        # cd/m², from 0 to 6.5535
+```
+
+Umbriel ignores non-finite values and clamps finite values to the listed ranges. It rounds the peak and MaxFALL to whole cd/m² and the configured minimum to 0.0001 cd/m². The peak sets the mastering maximum and MaxCLL. MaxFALL cannot exceed a known peak. A minimum at or above that peak triggers a warning. Umbriel then uses the EDID minimum if it is valid, otherwise it leaves the minimum undefined.
+
+While HDR is active, applications receive the updated target in their preferred image descriptions. With `hdr = "auto"` the target still describes the SDR destination until the display switches to HDR. These limits are independent of `sdr_white`, the SDR reference white within the HDR encoding.
+
+Run `umbriel color` to inspect the active output description. The JSON form reports `mastering_display_primaries`, `mastering_luminance`, `max_cll` and `max_fall` for each output. The `transfer_function` and `primaries` fields read `"none"` while no HDR encoding is active. For surfaces with explicit primary coordinates, `primaries` reports `"custom"`.
+
+The separate `hdr_luminance` object shows the limits an HDR description would use even while the display is in SDR. It is null without HDR metadata or overrides. Each value has a `source` of `edid`, `config` or `none`. A zero with source `none` indicates a missing value. The flags `max_fall_capped` and `min_rejected` show when Umbriel limited MaxFALL or ignored an inconsistent minimum.
 
 Shared-memory screenshots from normal screencopy and image-copy clients receive an 8-bit SDR view while HDR is active. DMA-BUF capture may retain 10-bit storage while still containing SDR values. Raw export-DMA-BUF is not advertised. Use screencopy or image-copy clients, including image-copy clients with DMA-BUF destinations.
 

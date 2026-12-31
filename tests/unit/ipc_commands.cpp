@@ -190,6 +190,36 @@ UMBRIEL_TEST(colorHumanShowsCommittedHdrOutputMetadata) {
   CHECK(out.contains("output metadata: 0.005 to 400 cd/m2; MaxCLL: 400; MaxFALL: 200"));
 }
 
+UMBRIEL_TEST(colorHumanShowsHdrLuminanceAndItsSources) {
+  const std::string out = captureHumanOutput(
+      umbriel::IpcCommand::Color,
+      colorPayload({
+          {"hdr_luminance",
+           {{"min", 0.005},
+            {"max", 1000.0},
+            {"max_fall", 250.0},
+            {"source", {{"min", "edid"}, {"max", "config"}, {"max_fall", "config"}}}}},
+      })
+  );
+  CHECK(out.contains("HDR luminance: 0.005 to 1000 cd/m2 (edid / config); MaxFALL: 250 (config)"));
+
+  const std::string capped = captureHumanOutput(
+      umbriel::IpcCommand::Color,
+      colorPayload({
+          {"hdr_luminance",
+           {{"min", 0.005},
+            {"max", 300.0},
+            {"max_fall", 300.0},
+            {"max_fall_capped", true},
+            {"source", {{"min", "edid"}, {"max", "config"}, {"max_fall", "edid"}}}}},
+      })
+  );
+  CHECK(capped.contains("MaxFALL: 300 (edid, capped at the peak)"));
+
+  const std::string inert = captureHumanOutput(umbriel::IpcCommand::Color, colorPayload(nlohmann::json::object()));
+  CHECK(!inert.contains("HDR luminance"));
+}
+
 UMBRIEL_TEST(colorHumanReportsCharacterizationFields) {
   const std::string inert = captureHumanOutput(umbriel::IpcCommand::Color, colorPayload(nlohmann::json::object()));
   CHECK(inert.contains("color profile: none (resolved none), SDR gamut: native, mapping staged: no"));

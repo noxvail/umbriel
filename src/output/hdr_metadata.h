@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 extern "C" {
@@ -13,12 +14,25 @@ extern "C" {
 
 namespace umbriel {
 
+  struct OutputRule;
+
   struct HdrStaticMetadata {
     double minLuminance = 0.0;
     double maxLuminance = 0.0;
     double maxFrameAverageLuminance = 0.0;
     bool operator==(const HdrStaticMetadata&) const = default;
   };
+
+  struct HdrLuminance {
+    std::optional<HdrStaticMetadata> metadata;
+    std::string_view minSource = "none";
+    std::string_view maxSource = "none";
+    std::string_view maxFallSource = "none";
+    bool maxFallCapped = false;
+    std::optional<double> rejectedMin;
+  };
+
+  HdrLuminance resolveHdrLuminance(const std::optional<HdrStaticMetadata>& edid, const OutputRule* rule);
 
   // True when the coordinates form a usable, non-degenerate gamut with a
   // positive white point.
@@ -38,8 +52,7 @@ namespace umbriel {
 
   // Describe Umbriel's BT.2020 PQ composition together with the display target
   // volume. BT.2020/D65 is used when the display does not publish valid primaries.
-  wlr_output_image_description makeHdrOutputDescription(
-      const wlr_color_primaries* displayPrimaries, const std::optional<HdrStaticMetadata>& metadata
-  );
+  wlr_output_image_description
+  makeHdrOutputDescription(const wlr_color_primaries* displayPrimaries, const HdrLuminance& luminance);
 
 } // namespace umbriel

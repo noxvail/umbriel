@@ -57,6 +57,7 @@ namespace umbriel {
     const std::string& hdrFallbackReason() const { return m_hdrFallbackReason; }
     const std::string& bitDepthFallbackReason() const { return m_bitDepthFallbackReason; }
 
+    HdrLuminance hdrLuminance() const;
     float sdrWhite() const;
     std::optional<float> runtimeSdrWhite() const { return m_runtimeSdrWhite; }
     // Overrides the configured level until the output is configured again.
@@ -122,7 +123,8 @@ namespace umbriel {
     const OutputSettings& m_settings;
     const OutputContent& m_content;
     OutputBackend m_backend;
-    std::optional<HdrStaticMetadata> m_hdrMetadata;
+    const std::optional<HdrStaticMetadata> m_edidHdrMetadata;
+    std::optional<double> m_warnedMin;
     std::optional<float> m_runtimeSdrWhite;
     PanelProfile m_panel;
     HdrTransition m_hdrTransition;

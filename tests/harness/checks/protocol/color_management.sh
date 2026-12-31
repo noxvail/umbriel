@@ -66,6 +66,7 @@ if ! jq -e '
   and .outputs[0].sdr_gamut == "native"
   and .outputs[0].panel_primaries == null
   and .outputs[0].panel_transfer == null
+  and .outputs[0].hdr_luminance == null
   and (.outputs[0].supported_transfer_functions | type) == "array"
   and (.outputs[0].supported_primaries | type) == "array"
   and (.surfaces | length) == 1
@@ -105,10 +106,18 @@ if "$UMBRIEL" msg output-sdr-white 300 --output missing-output > /dev/null 2>&1 
   echo "named-output SDR white was not selected exactly once: $(sdr_white)"
   exit 1
 fi
-printf '%s\n\n[output.HEADLESS-1]\nhdr = "on"\nsdr_white = 250\n' "$BASELINE" > "$UMBRIEL_CONFIG"
+printf '%s\n\n[output.HEADLESS-1]\nhdr = "on"\nsdr_white = 250\nhdr_max_luminance = 1000\n' "$BASELINE" > "$UMBRIEL_CONFIG"
 "$UMBRIEL" msg config-reload > /dev/null
 if ! sdr_white_is 250; then
   echo "output-state reload did not restore the configured SDR white: $(sdr_white)"
+  exit 1
+fi
+luminance=$("$UMBRIEL" color --json | jq -c '.outputs[0].hdr_luminance')
+if ! jq -e '
+  .max == 1000 and .min == 0 and .max_fall == 0 and .max_fall_capped == false
+  and .source == {"min": "none", "max": "config", "max_fall": "none"}
+' <<< "$luminance" > /dev/null; then
+  echo "configured HDR luminance was not reported: $luminance"
   exit 1
 fi
 
@@ -222,6 +231,7 @@ printf '\n[output.HEADLESS-1]\nhdr = "auto"\n' >> "$UMBRIEL_CONFIG"
 color=$("$UMBRIEL" color --json)
 if ! jq -e '
   .outputs[0].hdr_mode == "auto"
+  and .outputs[0].hdr_luminance == null
   and .outputs[0].hdr_requested == false
   and .outputs[0].hdr_active == false
   and .outputs[0].fallback_reason == ""
@@ -853,4 +863,25 @@ expect_color_state sdr10-to-sdr8 '
   and .outputs[0].bit_depth_fallback_reason == ""
   and .outputs[0].bit_depth_active == false
   and .outputs[0].render_format == "XR24"'
+write_color_config '
+[output.HEADLESS-1]
+hdr_min_luminance = 1.0
+hdr_max_luminance = 1.0'
+expect_color_state inverted-minimum '
+  .outputs[0].hdr_luminance | .min_rejected and .min == 0 and .source.min == "none" and .max == 1'
+
+write_color_config '
+[output.HEADLESS-2]
+hdr_max_luminance = 400
+hdr_max_average_luminance = 500
+hdr_min_luminance = 0.0005'
+for pass in initial reconnect; do
+  "$UMBRIEL" output-create HEADLESS-2 > /dev/null
+  expect_color_state "$pass" '
+    any(.outputs[]; .name == "HEADLESS-1" and .hdr_luminance == null)
+    and any(.outputs[]; .name == "HEADLESS-2" and .mastering_luminance == null
+      and (.hdr_luminance | .max == 400 and .min == 0.0005 and .max_fall == 400 and .max_fall_capped
+      and .source == {"min":"config", "max":"config", "max_fall":"config"}))'
+  "$UMBRIEL" output-destroy HEADLESS-2 > /dev/null
+done
 echo "10-bit SDR rendering, HDR fallback, DPMS re-selection and SDR8 return verified"
