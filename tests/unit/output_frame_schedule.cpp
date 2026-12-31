@@ -8,6 +8,185 @@ using umbriel::OutputFrameFollowup;
 using umbriel::outputFrameFollowup;
 using umbriel::TearingCommitRecovery;
 
+UMBRIEL_TEST(vrrNeedsTwoMatchingHardwarePeriods) {
+  umbriel::VrrPresentation timing;
+  constexpr uint64_t t = 1'000'000'000;
+  CHECK_EQ(timing.earliest(t), 0U);
+  timing.record(t, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(t), 0U);
+  timing.record(t + 5'000'000, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(t + 5'000'000), t + 8'916'666);
+  timing.record(t + 10'000'000, 8'333'333, 240'000);
+  CHECK_EQ(timing.earliest(t + 10'000'000), 0U);
+  timing.record(t + 15'000'000, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(t + 15'000'000), 0U);
+  timing.record(t + 25'000'000, 8'333'333, 120'000);
+  CHECK_EQ(timing.earliest(t + 25'000'000), 0U);
+}
+
+UMBRIEL_TEST(vrrGuardsOnlyTheNextPresentation) {
+  umbriel::VrrPresentation timing;
+  constexpr uint64_t last = 1'000'000'000;
+  timing.record(last - 4'161'000, 4'166'666, 240'000);
+  timing.record(last, 4'166'666, 240'000);
+  const auto bound = timing.earliest(last + 1'300'000);
+  CHECK_EQ(bound, last + 3'916'666);
+  CHECK(umbriel::canPresentAt(last + 1'300'000, bound, last + 3'666'666, 0));
+  CHECK(!umbriel::canPresentAt(last + 1'300'000, bound, last + 3'666'666, last + 2'000'000));
+  CHECK(!umbriel::canPresentAt(last, bound, bound + 1, 0));
+  CHECK_EQ(timing.earliest(bound), 0U);
+  CHECK_EQ(timing.earliest(last + 10'000'000), 0U);
+  CHECK_EQ(timing.earliest(last - 300'000), bound);
+  CHECK_EQ(timing.earliest(last - 600'000), 0U);
+}
+
+UMBRIEL_TEST(vrrRejectsInconsistentFeedbackUntilReset) {
+  constexpr uint64_t t = 1'000'000'000;
+  for (const uint64_t delta : {0U, 3'916'665U}) {
+    umbriel::VrrPresentation timing;
+    timing.record(t, 4'166'666, 240'000);
+    timing.record(t + delta, 4'166'666, 240'000);
+    CHECK_EQ(timing.earliest(t + delta), 0U);
+    timing.record(t + 10'000'000, 4'166'666, 240'000);
+    CHECK_EQ(timing.earliest(t + 10'000'000), 0U);
+  }
+}
+
+UMBRIEL_TEST(vrrCannotWrapOrUseMissingFeedback) {
+  umbriel::VrrPresentation timing;
+  timing.record(0, 4'166'666, 240'000);
+  timing.record(1, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(1), 0U);
+  timing.record(UINT64_MAX - 1, 4'166'666, 240'000);
+  CHECK_EQ(timing.earliest(UINT64_MAX), 0U);
+  timing.record(1, 0, 0);
+  CHECK_EQ(timing.earliest(1), 0U);
+}
+
+UMBRIEL_TEST(requireFixedHardwareVsync) {
+  using umbriel::FixedRefreshCadence;
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, true, false).next(102), 110U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, true, true).next(102), 0U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, false, true, false).next(102), 0U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 10, true, false, false).next(102), 0U);
+  CHECK_EQ(FixedRefreshCadence::fromFeedback(100, 0, true, true, false).next(102), 0U);
+}
+
+UMBRIEL_TEST(predictOnlyWithFreshPresentationFeedback) {
+  using umbriel::FixedRefreshCadence;
+  const FixedRefreshCadence sample{100, 10};
+  CHECK_EQ(sample.next(99), 0U);
+  CHECK_EQ(sample.next(100), 110U);
+  CHECK_EQ(sample.next(109), 110U);
+  CHECK_EQ(sample.next(110), 0U);
+  CHECK_EQ(sample.next(205), 0U);
+  CHECK_EQ(FixedRefreshCadence{}.next(100), 0U);
+  const FixedRefreshCadence overflow{UINT64_MAX - 1, 10};
+  CHECK_EQ(overflow.next(UINT64_MAX), 0U);
+}
+
+UMBRIEL_TEST(recheckOnlyImminentFeedbackForTheNextRefresh) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK(sample.canRecheck(960, 1320));
+  CHECK(sample.canRecheck(999, 1001));
+  CHECK(!sample.canRecheck(959, 1320));
+  CHECK(!sample.canRecheck(960, 1000));
+  CHECK(!sample.canRecheck(960, 1321));
+  CHECK(!sample.canRecheck(1000, 1320));
+  CHECK(!umbriel::FixedRefreshCadence{}.canRecheck(1, 2));
+  const umbriel::FixedRefreshCadence overflow{UINT64_MAX - 1, 320};
+  CHECK(!overflow.canRecheck(UINT64_MAX - 2, UINT64_MAX));
+}
+
+UMBRIEL_TEST(selectLastSequenceStrictlyBeforeTarget) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK(sample.probeSequence(1100, 1320, 30) == 30);
+  CHECK(sample.probeSequence(1100, 1321, 30) == 31);
+  CHECK(sample.probeSequence(1100, 1640, 30) == 31);
+  CHECK(sample.probeSequence(1100, 1641, 30) == 32);
+  CHECK(sample.probeSequence(1100, 1960, 30) == 32);
+  CHECK(!sample.probeSequence(1100, 1961, 30));
+  CHECK(!sample.probeSequence(1100, 1321, UINT64_MAX));
+  CHECK(!sample.probeSequence(1100, 1100, 30));
+  CHECK(!sample.probeSequence(960, 1000, 30));
+}
+
+UMBRIEL_TEST(rejectInvalidOrStaleSequenceSamples) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK(sample.usableSample(960));
+  CHECK(!sample.usableSample(959));
+  CHECK(sample.usableSample(1319));
+  CHECK(!sample.usableSample(1320));
+  CHECK(!umbriel::FixedRefreshCadence{}.usableSample(0));
+  const umbriel::FixedRefreshCadence overflow{UINT64_MAX - 1, 320};
+  CHECK(!overflow.usableSample(UINT64_MAX));
+}
+
+UMBRIEL_TEST(wakeBeforeThePreviousFlipAfterIdle) {
+  const umbriel::FixedRefreshCadence sample{100, 10};
+  CHECK_EQ(sample.wakeTime(99), 99U);
+  CHECK_EQ(sample.wakeTime(110), 100U);
+  CHECK_EQ(sample.wakeTime(111), 102U);
+  CHECK_EQ(sample.wakeTime(200), 182U);
+  CHECK_EQ(umbriel::FixedRefreshCadence{}.wakeTime(200), 200U);
+}
+
+UMBRIEL_TEST(keepFutureProbeAcrossJitterAndPhaseRollover) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK_EQ(sample.wakeTime(2100), 1720U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1730), 1730U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1731), 1720U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1480), 1480U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 1400), 1400U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1480, 1480), 1720U);
+}
+
+UMBRIEL_TEST(useExactWakeForInitialDueAndInvalidProbes) {
+  const umbriel::FixedRefreshCadence sample{1000, 320};
+  CHECK_EQ(sample.probeWakeTime(2100, 1350, 2100), 1720U);
+  CHECK_EQ(sample.probeWakeTime(2100, 1720, 1721), 1720U);
+  CHECK_EQ(umbriel::FixedRefreshCadence{}.probeWakeTime(2100, 1350, 1720), 2100U);
+}
+
+UMBRIEL_TEST(onlyReuseLiveWatchdogsWithHalfTheTimeRemaining) {
+  using umbriel::canReuseFifoWatchdog;
+  CHECK(canReuseFifoWatchdog(100, 125, 150));
+  CHECK(!canReuseFifoWatchdog(100, 124, 150));
+  CHECK(!canReuseFifoWatchdog(100, 125, 151));
+  CHECK(!canReuseFifoWatchdog(100, 100, 150));
+  CHECK(!canReuseFifoWatchdog(100, 151, 150));
+  CHECK(!canReuseFifoWatchdog(100, 125, 0));
+}
+
+UMBRIEL_TEST(prepareCommitThatBecameDueAfterFrameRequest) {
+  using umbriel::canPrepareAt;
+  using umbriel::canPresentAt;
+  CHECK(canPresentAt(100, 110, 105, 0));
+  CHECK(!canPresentAt(105, 110, 105, 0));
+  CHECK(canPrepareAt(105, 110, 105, 0));
+  CHECK(canPrepareAt(106, 110, 105, 0));
+  CHECK(canPrepareAt(111, 0, 105, 0));
+  CHECK(!canPrepareAt(111, 0, 112, 0));
+}
+
+UMBRIEL_TEST(prepareRespectsPredictionAndFifoBarrier) {
+  using umbriel::canPrepareAt;
+  CHECK(canPrepareAt(100, 110, 110, 100));
+  CHECK(!canPrepareAt(100, 110, 111, 0));
+  CHECK(!canPrepareAt(100, 110, 105, 101));
+  CHECK(!canPrepareAt(105, 0, 104, 106));
+  CHECK(canPrepareAt(106, 0, 104, 106));
+}
+
+UMBRIEL_TEST(timestampCanUseNextRefreshButFifoMustUseRealTime) {
+  using umbriel::canPresentAt;
+  CHECK(canPresentAt(101, 110, 109, 0));
+  CHECK(canPresentAt(101, 110, 110, 101));
+  CHECK(!canPresentAt(101, 110, 111, 0));
+  CHECK(!canPresentAt(101, 110, 110, 102));
+  CHECK(!canPresentAt(101, 0, 110, 0));
+}
+
 UMBRIEL_TEST(nestedBackendCanScheduleFrames) {
   CHECK_EQ(outputFrameFollowup(false, nullptr, false, true), OutputFrameFollowup::Schedule);
 }
