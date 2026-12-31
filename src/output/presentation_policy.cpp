@@ -64,6 +64,18 @@ namespace umbriel {
     return m_output.wlr()->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
   }
 
+  bool PresentationPolicy::pacingGame() const {
+    if (!vrrActive() || vrrPending() || recovering() || m_session.hidden() || m_content.overviewActive()) {
+      return false;
+    }
+    View* view = m_content.focused(m_output);
+    if (view == nullptr || !view->role().currentFullscreen()) {
+      return false;
+    }
+    const auto mode = view->rules().resolved().vrr;
+    return mode ? *mode != VrrMode::Disabled : view->content().type() == ContentType::Game;
+  }
+
   void PresentationPolicy::followVrr() {
     // A disabled output picks up VRR from its configured state when it is enabled again.
     if (!m_output.wlr()->adaptive_sync_supported || !m_output.wlr()->enabled) {

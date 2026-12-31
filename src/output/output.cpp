@@ -1,5 +1,6 @@
 #include "output/output.h"
 
+#include "config/config.h"
 #include "core/animation_clock.h"
 #include "core/log.h"
 #include "core/output_identity.h"
@@ -66,6 +67,19 @@ namespace umbriel {
             },
         .framesAllowed = [this] { return outputFrameAllowed(m_session.stopping(), m_backend.session); },
         .framesStalled = [this] { return m_retry.stalled(); },
+        .canPaceUpdate =
+            [this] {
+              return config().input.cursor.vrrCursorPacing
+                  && wlr()->enabled
+                  && !dpmsOff()
+                  && framesAllowed()
+                  && m_presentation.pacingGame()
+                  && !m_captures.active()
+                  && !m_captures.excluded()
+                  && !m_hooks.captured(wlr());
+            },
+        .deferPacedUpdate =
+            [this] { return m_retry.deferUpdate(m_lastPacingPresentNs, config().input.cursor.vrrCursorMinFps); },
     });
     m_backend.device.initOutput(*wlr());
     // Create the scene output before the initial configuration so startup and
@@ -200,6 +214,7 @@ namespace umbriel {
     if (dpmsOff() == !powered) {
       return true;
     }
+    wlr_scene_output_flush_paced_updates(sceneOutput());
     setDpmsOff(!powered);
     if (applyConfigured(true) == ConfiguredState::Result::Failed) {
       setDpmsOff(powered);
@@ -328,6 +343,7 @@ namespace umbriel {
       m_presentation.recordConfigured(result == RenderedStateCommitResult::Committed);
     }
     if (result == RenderedStateCommitResult::Committed) {
+      m_retry.submitted();
       m_hooks.committed(*this, wlr()->commit_seq);
     }
     return result;
@@ -445,9 +461,11 @@ namespace umbriel {
     // Capture may turn a hardware plane transition into real scene damage.
     const bool cursorMoved = m_cursorPlane.sample();
     const bool redraw = wlr_scene_output_needs_redraw(sceneOutput());
-    const bool sceneChanged = wlr()->needs_frame || redraw;
+    const bool sceneChanged = wlr_scene_output_needs_frame(sceneOutput());
     if (sceneChanged) {
       m_hooks.sceneChanging(*this);
+    } else if (cursorMoved) {
+      m_cursorPlane.deferSample();
     }
     // HDR transitions and page-flip-deferred applies both run at the frame boundary
     // after the previous flip has completed.
@@ -488,7 +506,9 @@ namespace umbriel {
   // set: scene damage schedules its own frame even with a pending cursor update. The retry timer flushes the latest
   // position if the client stalls; any earlier frame cancels it.
   bool Output::deferCursorMove(const FramePlan& plan) const {
-    if (!fullscreenAboveTopLayer()
+    if (config().input.cursor.vrrCursorPacing
+        || m_retry.paced()
+        || !fullscreenAboveTopLayer()
         || !m_presentation.vrrActive()
         || m_color.gammaPending()
         || m_presentation.vrrPending()
@@ -508,7 +528,8 @@ namespace umbriel {
 
   bool Output::renderFrame(const FramePlan& plan, bool redraw) {
     UMBRIEL_ZONE("Output::render");
-    const bool fullscreenVrr = fullscreenAboveTopLayer() && m_presentation.vrrActive();
+    const bool fullscreenVrr =
+        !config().input.cursor.vrrCursorPacing && fullscreenAboveTopLayer() && m_presentation.vrrActive();
     wlr_scene_output_state_options options{};
     options.defer_scratch_retirement = m_scratch.deferred();
     options.color_transform = m_color.sdrTransform();
@@ -554,6 +575,7 @@ namespace umbriel {
       } else {
         m_cursorPlane.resetPacing();
       }
+      m_retry.submitted();
       m_hooks.committed(*this, wlr()->commit_seq);
     }
     return committed;
@@ -647,11 +669,10 @@ namespace umbriel {
     m_plot.record(wlr()->name, event);
     if (event.presented) {
       const bool fixedRefresh = event.refresh > 0 && !m_presentation.vrrActive();
+      m_lastPacingPresentNs =
+          static_cast<uint64_t>(event.when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event.when.tv_nsec);
       recordPresentation(
-          fixedRefresh
-              ? static_cast<uint64_t>(event.when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event.when.tv_nsec)
-              : 0,
-          fixedRefresh ? static_cast<uint64_t>(event.refresh) : 0
+          fixedRefresh ? m_lastPacingPresentNs : 0, fixedRefresh ? static_cast<uint64_t>(event.refresh) : 0
       );
     }
     m_hooks.presented(*this, event.commit_seq, event.presented);

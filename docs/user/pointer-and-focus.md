@@ -46,6 +46,8 @@ hover_raise_delay_ms = 0
 theme = ""
 size = 24
 hardware_cursor = true
+vrr_cursor_pacing = false
+vrr_cursor_min_fps = 24
 follows_focus = false
 warp_on_open = false
 hide_when_typing = false
@@ -53,17 +55,21 @@ hide_timeout_ms = 0
 hide_on_touch = true
 ```
 
-| Key                | Default | Description                                                       |
-| ------------------ | ------- | ----------------------------------------------------------------- |
-| `theme`            | `""`    | Xcursor theme; empty uses the environment default.                |
-| `size`             | `24`    | Cursor size in logical pixels, 1 to 512.                          |
-| `hardware_cursor`  | `true`  | Use a hardware cursor plane when available.                       |
-| `follows_focus`    | `false` | Move the cursor to the window focused from the keyboard.          |
-| `warp_on_open`     | `false` | Move the cursor to a new window that takes focus as it opens.     |
-| `hide_when_typing` | `false` | Hide the cursor after a non-modifier key press.                   |
-| `hide_timeout_ms`  | `0`     | Hide after this many idle milliseconds, up to 3600000; `0` never. |
-| `hide_on_touch`    | `true`  | Hide the cursor while using the touchscreen.                      |
+| Key                  | Default | Description                                                       |
+| -------------------- | ------- | ----------------------------------------------------------------- |
+| `theme`              | `""`    | Xcursor theme; empty uses the environment default.                |
+| `size`               | `24`    | Cursor size in logical pixels, 1 to 512.                          |
+| `hardware_cursor`    | `true`  | Use a hardware cursor plane when available.                       |
+| `vrr_cursor_pacing`  | `false` | Use game pacing for hardware and software cursors under VRR.      |
+| `vrr_cursor_min_fps` | `24`    | Target rate for a moving cursor with game pacing, 10 to 120 FPS.  |
+| `follows_focus`      | `false` | Move the cursor to the window focused from the keyboard.          |
+| `warp_on_open`       | `false` | Move the cursor to a new window that takes focus as it opens.     |
+| `hide_when_typing`   | `false` | Hide the cursor after a non-modifier key press.                   |
+| `hide_timeout_ms`    | `0`     | Hide after this many idle milliseconds, up to 3600000; `0` never. |
+| `hide_on_touch`      | `true`  | Hide the cursor while using the touchscreen.                      |
 
+- With `vrr_cursor_pacing = true`, cursor motion waits for the next frame of the focused fullscreen game. VRR must be active. A window rule that enables VRR qualifies the window. Without a rule, the window must report game content. A rule that disables VRR takes priority.
+- Mouse input reaches the client immediately. Clicks, cursor image changes and output capture can request their own updates. After a pause the first move requests a frame immediately unless a flip is pending. A moving cursor waits up to 42 ms at 24 FPS or 100 ms at 10 FPS. A stationary cursor requests no periodic updates.
 - Set `hardware_cursor = false` if the cursor flickers or disappears.
 - A hidden cursor releases hover, so the window under it stops showing hover state until the pointer moves. Games that lock the pointer keep it.
 - `follows_focus` moves the cursor to the window's center on keyboard focus changes, keyboard window moves, and activation from the desktop shell. New windows, an application activating one of its open windows, pointer-driven focus, gestures, and the replacement focus after a close do not move it.

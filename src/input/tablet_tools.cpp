@@ -200,9 +200,9 @@ namespace umbriel {
       wlr_cursor_absolute_to_layout_coords(cursor, &tablet->base, tool.x, tool.y, &lx, &ly);
     } else {
       if (relative && axis != nullptr) {
-        wlr_cursor_move(cursor, &tablet->base, axis->dx, axis->dy);
+        m_cursor.moveDevice(&tablet->base, axis->dx, axis->dy);
       } else {
-        wlr_cursor_warp_absolute(cursor, &tablet->base, tool.x, tool.y);
+        m_cursor.moveDevice(&tablet->base, tool.x, tool.y, true);
       }
       lx = cursor->x;
       ly = cursor->y;

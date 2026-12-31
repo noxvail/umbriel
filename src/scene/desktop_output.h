@@ -49,6 +49,8 @@ namespace umbriel {
       std::function<void()> arrangeLayers;
       std::function<bool()> framesAllowed;
       std::function<bool()> framesStalled;
+      std::function<bool()> canPaceUpdate;
+      std::function<bool()> deferPacedUpdate;
     };
 
     DesktopOutput(const DesktopOutput&) = delete;
@@ -107,6 +109,8 @@ namespace umbriel {
     bool framesAllowed() const { return m_hooks.framesAllowed(); }
     // Whether the display keeps refusing frames.
     bool framesStalled() const { return m_hooks.framesStalled(); }
+    bool canPaceUpdate() const { return m_hooks.canPaceUpdate(); }
+    bool deferPacedUpdate() { return canPaceUpdate() && m_hooks.deferPacedUpdate(); }
     void colorChanged() { m_hooks.colorChanged(); }
     void presentationChanged() { m_hooks.presentationChanged(); }
 

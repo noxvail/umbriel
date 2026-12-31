@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output.h>
 
@@ -72,6 +73,93 @@ static void commit(struct wlr_surface* surface, uint32_t committed) {
 static void frame(struct wlr_scene_surface* surface, struct wlr_scene_output* output) {
   struct wlr_scene_frame_done_event event = {.output = output, .when = {1, 0}};
   wl_signal_emit_mutable(&surface->buffer->events.frame_done, &event);
+}
+
+static void check_cursor_damage(struct wlr_scene_output* scene) {
+  struct wlr_output* output = scene->output;
+  struct wlr_output_cursor* cursor = wlr_output_cursor_create(output);
+  assert(cursor);
+  cursor->enabled = true;
+  cursor->width = cursor->height = 8;
+  cursor->x = cursor->y = 10;
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  pixman_region32_clear(&scene->damage_ring.current);
+  pixman_region32_union_rect(&scene->damage_ring.current, &scene->damage_ring.current, 100, 100, 8, 8);
+  for (int i = 20; i <= 400; i += 10) {
+    CHECK(wlr_scene_output_begin_cursor_move(scene));
+    CHECK(wlr_output_cursor_move(cursor, i, i));
+    CHECK(wlr_scene_output_end_cursor_move(scene));
+    CHECK(!wlr_scene_output_needs_frame(scene));
+  }
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->damage_ring.current, 100, 100, NULL));
+  CHECK(pixman_region32_n_rects(&scene->pending_commit_damage) == 2);
+  pixman_region32_t* regions[] = {&scene->pending_commit_damage, &scene->damage_ring.current};
+  for (int i = 0; i < 2; ++i) {
+    CHECK(pixman_region32_contains_point(regions[i], 10, 10, NULL));
+    CHECK(pixman_region32_contains_point(regions[i], 407, 407, NULL));
+    CHECK(!pixman_region32_contains_point(regions[i], 200, 200, NULL));
+  }
+
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+  output->transform = WL_OUTPUT_TRANSFORM_180;
+  CHECK(wlr_scene_output_begin_cursor_move(scene));
+  CHECK(wlr_output_cursor_move(cursor, -4, -4));
+  CHECK(wlr_scene_output_end_cursor_move(scene));
+  const struct wlr_box unrelated = {.x = 50, .y = 50, .width = 8, .height = 8};
+  wlr_scene_output_damage_box(scene, &unrelated);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 799, 599, NULL));
+  CHECK(!pixman_region32_contains_point(&scene->pending_commit_damage, 800, 600, NULL));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 749, 549, NULL));
+  output->transform = WL_OUTPUT_TRANSFORM_NORMAL;
+  wlr_output_cursor_destroy(cursor);
+}
+
+static void check_cursor_pacing(struct wlr_scene_output* scene) {
+  struct wlr_output* output = scene->output;
+  const bool enabled = output->enabled;
+  output->enabled = true;
+  output->needs_frame = false;
+  pixman_region32_clear(&scene->pending_commit_damage);
+
+  CHECK(wlr_scene_output_begin_cursor_move(scene));
+  wlr_output_update_needs_frame(output);
+  CHECK(wlr_scene_output_end_cursor_move(scene));
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  wlr_scene_output_flush_paced_updates(scene);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  CHECK(!wlr_scene_output_begin_cursor_move(scene));
+
+  output->needs_frame = false;
+  CHECK(wlr_scene_output_begin_cursor_move(scene));
+  wlr_output_update_needs_frame(output);
+  CHECK(wlr_scene_output_end_cursor_move(scene));
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  wlr_output_update_needs_frame(output);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  wlr_scene_output_flush_paced_updates(scene);
+
+  output->needs_frame = false;
+  CHECK(wlr_scene_output_begin_cursor_move(scene));
+  const struct wlr_box before = {.x = 4, .y = 5, .width = 10, .height = 10};
+  const struct wlr_box after = {.x = 24, .y = 25, .width = 10, .height = 10};
+  wlr_scene_output_damage_box(scene, &before);
+  wlr_scene_output_damage_box(scene, &after);
+  CHECK(wlr_scene_output_end_cursor_move(scene));
+  CHECK(!wlr_scene_output_needs_frame(scene));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 4, 5, NULL));
+  CHECK(pixman_region32_contains_point(&scene->pending_commit_damage, 24, 25, NULL));
+  wlr_scene_output_damage_box(scene, &before);
+  CHECK(wlr_scene_output_needs_frame(scene));
+  CHECK(!wlr_scene_output_begin_cursor_move(scene));
+  wlr_scene_output_flush_paced_updates(scene);
+  check_cursor_damage(scene);
+  output->enabled = enabled;
 }
 
 int main(void) {
@@ -188,6 +276,7 @@ int main(void) {
   wl_list_remove(&scene_input.link);
   wl_list_remove(&scene_update.link);
 
+  check_cursor_pacing(desktop_output);
   wl_signal_emit_mutable(&surface.events.destroy, &surface);
   wlr_scene_node_destroy(&desktop->tree.node);
   wlr_scene_node_destroy(&mirror->tree.node);

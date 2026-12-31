@@ -47,6 +47,7 @@ namespace umbriel {
 
     bool vrrWanted() const;
     bool vrrActive() const;
+    bool pacingGame() const;
     // Re-evaluates adaptive sync after a window or workspace changes. A change rides the next frame commit.
     void followVrr();
     bool vrrPending() const { return m_vrrPending; }

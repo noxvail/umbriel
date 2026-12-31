@@ -55,6 +55,7 @@ namespace umbriel {
 
     // Whether a capture on the output reads cursor metadata.
     std::function<bool(const wlr_output*)> cursorRecorded;
+    std::function<bool(const wlr_output*)> captured;
     // The name of a compositor overlay on screen, or null.
     std::function<const char*()> visibleOverlay;
     // The opaque cover of a locked session.
@@ -185,6 +186,7 @@ namespace umbriel {
     ScanoutObserver m_scanout;
     CursorPlane m_cursorPlane;
     FrameRetry m_retry;
+    uint64_t m_lastPacingPresentNs = 0;
     ConfiguredState m_configured;
     BoundaryFrames m_boundary;
     ScratchRetirement m_scratch;

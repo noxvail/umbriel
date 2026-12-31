@@ -257,6 +257,10 @@ radius = 3
 [input.keyboard]
 numlock_toggle = true
 
+# [input.cursor]
+# vrr_cursor_pacing = true # Share hardware and software cursor updates with fullscreen games.
+# vrr_cursor_min_fps = 24 # 10 to 120 FPS while moving.
+
 # Focus can follow the pointer across tiled, floating, and pinned windows.
 #
 # [input.focus]

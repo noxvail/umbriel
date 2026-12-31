@@ -201,6 +201,8 @@ namespace umbriel {
       std::string theme;
       int size = 24;
       bool hardwareCursor = true;
+      bool vrrCursorPacing = false;
+      int vrrCursorMinFps = 24;
       // Warp to the window selected by explicit focus-navigation actions.
       bool followsFocus = false;
       // Warp to a newly mapped window that receives initial focus.

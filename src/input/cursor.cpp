@@ -349,6 +349,25 @@ namespace umbriel {
     self->handleFrame();
   }
 
+  void Cursor::moveDevice(wlr_input_device* device, double x, double y, bool absolute) {
+    DesktopOutput* output = nullptr;
+    if (config().input.cursor.vrrCursorPacing && m_image.visible() && m_grab.isPassthrough()) {
+      output = m_targets.outputs.at(wlr()->x, wlr()->y);
+    }
+    const bool paced =
+        output != nullptr && output->canPaceUpdate() && wlr_scene_output_begin_cursor_move(output->sceneOutput());
+    if (absolute) {
+      wlr_cursor_warp_absolute(wlr(), device, x, y);
+    } else {
+      wlr_cursor_move(wlr(), device, x, y);
+    }
+    if (paced
+        && wlr_scene_output_end_cursor_move(output->sceneOutput())
+        && (m_targets.outputs.at(wlr()->x, wlr()->y) != output || !output->deferPacedUpdate())) {
+      wlr_scene_output_flush_paced_updates(output->sceneOutput());
+    }
+  }
+
   void Cursor::handleMotion(const wlr_pointer_motion_event& event) {
     wlr_input_device* device = &event.pointer->base;
     noteActivity();
@@ -390,7 +409,7 @@ namespace umbriel {
     m_constraints.confineToRule(&dx, &dy);
     m_grab.promotePendingResize(wlr()->x + dx, wlr()->y + dy);
     const Motion motion{.oldX = wlr()->x, .oldY = wlr()->y};
-    wlr_cursor_move(wlr(), device, dx, dy);
+    moveDevice(device, dx, dy);
     if (m_constraints.active() == nullptr && dx == requestedDx && dy == requestedDy) {
       m_hotZones.pushEdge(dx, dy, motion.oldX, motion.oldY);
     } else {
@@ -436,11 +455,14 @@ namespace umbriel {
     }
     m_constraints.confineToRule(&dx, &dy);
     m_grab.promotePendingResize(wlr()->x + dx, wlr()->y + dy);
-    wlr_cursor_move(wlr(), device, dx, dy);
+    moveDevice(device, dx, dy);
     processMotion(event.time_msec, motion);
   }
 
   void Cursor::handleButton(const wlr_pointer_button_event& event) {
+    if (DesktopOutput* output = m_targets.outputs.at(wlr()->x, wlr()->y)) {
+      wlr_scene_output_flush_paced_updates(output->sceneOutput());
+    }
     const wlr_input_device* device = &event.pointer->base;
     if (!m_path.capture.capturesPointer()) {
       m_buttons.handle(device, event.time_msec, event.button, event.state);

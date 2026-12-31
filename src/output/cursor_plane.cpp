@@ -21,6 +21,7 @@ namespace umbriel {
   }
 
   void CursorPlane::applyConfig() {
+    wlr_scene_output_flush_paced_updates(m_output.sceneOutput());
     const bool software = !config().input.cursor.hardwareCursor;
     if (software == m_software) {
       return;

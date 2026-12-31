@@ -118,6 +118,7 @@ namespace umbriel {
                 },
             .destroyed = [this](Output& gone) { m_outputs->remove(gone); },
             .cursorRecorded = [this](const wlr_output* recorded) { return m_captureSessions->readsCursor(recorded); },
+            .captured = [this](const wlr_output* captured) { return m_captureSessions->captures(captured); },
             .visibleOverlay = [this] { return m_overlays->visibleName(); },
             .lockBlank = [this] { return m_lock->blank(); },
             .handingOver = [this] { return m_runtime.handoff().connected() && m_runtime.exitRequested(); },

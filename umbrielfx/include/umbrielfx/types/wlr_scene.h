@@ -377,6 +377,9 @@ struct wlr_scene_output {
     bool hdr_white_point_cursor_locked;
     struct wl_listener output_destroy;
     bool capture_exclusion_active;
+    bool pacing_cursor_move;
+    bool cursor_move_pending;
+    pixman_box32_t cursor_destination;
     // The scene's cast_shadow_clock when this output last repainted cast shadows.
     uint64_t cast_shadow_clock;
     // The last composed buffer the output committed, locked. A frame without
@@ -748,6 +751,9 @@ struct wlr_scene_output_state_options {
  * is needed and an output commit can be skipped for the current frame.
  */
 bool wlr_scene_output_needs_frame(struct wlr_scene_output* scene_output);
+bool wlr_scene_output_begin_cursor_move(struct wlr_scene_output* scene_output);
+bool wlr_scene_output_end_cursor_move(struct wlr_scene_output* scene_output);
+void wlr_scene_output_flush_paced_updates(struct wlr_scene_output* scene_output);
 
 /**
  * Render and commit an output.

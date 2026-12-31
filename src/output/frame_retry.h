@@ -26,7 +26,10 @@ namespace umbriel {
 
     // Asks for a frame in `ms`, unless one begins earlier. False when it could not be arranged.
     [[nodiscard]] bool requestFrameIn(int ms) const;
-    void frameBegan() const { (void)requestFrameIn(0); }
+    void frameBegan() const;
+    bool deferUpdate(uint64_t lastPresentNs, int minFps);
+    bool paced() const { return m_paced; }
+    void submitted();
     // Paces the next attempt after a failed commit.
     Outcome failed();
     void succeeded() { m_failures = 0; }
@@ -40,6 +43,7 @@ namespace umbriel {
     const DesktopOutput& m_output;
     unsigned m_failures = 0; // frame commits failed in a row
     wl_event_source* m_timer;
+    bool m_paced = false;
   };
 
 } // namespace umbriel

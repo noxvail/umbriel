@@ -4007,6 +4007,8 @@ UMBRIEL_TEST(touchpadTapDefaultsToEnabled) {
 UMBRIEL_TEST(cursorFollowsFocusDefaultsToDisabled) {
   const umbriel::Config defaults;
   CHECK(!defaults.input.cursor.followsFocus);
+  CHECK(!defaults.input.cursor.vrrCursorPacing);
+  CHECK_EQ(defaults.input.cursor.vrrCursorMinFps, 24);
 }
 
 UMBRIEL_TEST(hardwareCursorCanBeDisabled) {
@@ -4014,6 +4016,8 @@ UMBRIEL_TEST(hardwareCursorCanBeDisabled) {
   file.write(R"(
 [input.cursor]
 hardware_cursor = false
+vrr_cursor_pacing = true
+vrr_cursor_min_fps = 15
 follows_focus = true
 hide_when_typing = true
 )");
@@ -4024,11 +4028,33 @@ hide_when_typing = true
 
   CHECK(result.success);
   CHECK(!store.config().input.cursor.hardwareCursor);
+  CHECK(store.config().input.cursor.vrrCursorPacing);
+  CHECK_EQ(store.config().input.cursor.vrrCursorMinFps, 15);
   CHECK(store.config().input.cursor.followsFocus);
   CHECK(store.config().input.cursor.hideWhenTyping);
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hardware_cursor"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.follows_focus"));
   CHECK(!containsDiagnostic(store, "unknown key input.cursor.hide_when_typing"));
+}
+
+UMBRIEL_TEST(cursorPacingRangeAndReset) {
+  const TempConfig file;
+  ConfigStore& store = umbriel::configStore();
+  store.setRootPath(file.path(), true);
+  file.write("[input.cursor]\nvrr_cursor_min_fps = 10\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().input.cursor.vrrCursorMinFps, 10);
+  CHECK(!containsDiagnostic(store, "out of range"));
+  file.write("[input.cursor]\nvrr_cursor_min_fps = 9\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().input.cursor.vrrCursorMinFps, 10);
+  CHECK(containsDiagnostic(store, "vrr_cursor_min_fps = 9 out of range"));
+  file.write("[input.cursor]\nvrr_cursor_min_fps = 121\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().input.cursor.vrrCursorMinFps, 120);
+  file.write("[input.cursor]\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().input.cursor.vrrCursorMinFps, 24);
 }
 
 UMBRIEL_TEST(cursorHideTimeoutLoads) {

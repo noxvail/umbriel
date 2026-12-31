@@ -73,6 +73,7 @@ namespace umbriel {
 
     wlr_cursor* wlr() const { return m_cursor.get(); }
 
+    void moveDevice(wlr_input_device* device, double x, double y, bool absolute = false);
     CursorImage& image() { return m_image; }
     const CursorImage& image() const { return m_image; }
     PointerHit& lastHit() { return m_lastHit; }
