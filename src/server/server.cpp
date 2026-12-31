@@ -104,10 +104,13 @@ namespace umbriel {
     Server* self;
     self = wl_container_of(listener, self, m_sessionActive);
     self->syncSessionActive();
-    if (!self->m_session->active) {
-      for (const auto& output : self->m_outputs->all()) {
+    for (const auto& output : self->m_outputs->all()) {
+      output->invalidateFrameTiming();
+      if (!self->m_session->active) {
         output->resetPresentationTiming();
       }
+    }
+    if (!self->m_session->active) {
       self->m_screenshots->cancel();
       self->m_permissions->suspendInputSharing();
     }
@@ -499,6 +502,9 @@ namespace umbriel {
             .lockHeld =
                 [this](bool held) {
                   m_sessionState.setLocking(held);
+                  for (const auto& output : m_outputs->all()) {
+                    output->invalidateFrameTiming();
+                  }
                   updateDrmLeaseState();
                 },
             .visibilityChanged = [this] { m_idleInhibitors->refresh(); },

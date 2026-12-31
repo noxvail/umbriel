@@ -395,6 +395,8 @@ namespace umbriel {
             {"commit_seq", tracker.commitSeq()},
         };
       }
+      const LateComposition& late = output->lateComposition();
+      const auto& timing = late.stats();
       outputs.push_back({
           {"name", wlrOutput->name},
           {"description", wlrOutput->description != nullptr ? wlrOutput->description : ""},
@@ -416,6 +418,23 @@ namespace umbriel {
           {"adaptive_sync", std::move(adaptiveSync)},
           {"hdr_active", output->color().hdrActive()},
           {"direct_scanout", std::move(directScanout)},
+          {"late_composition",
+           {
+               {"budget_ms", late.budgetMs()},
+               {"delayed", timing.delayed},
+               {"late_starts", timing.lateStarts},
+               {"misses", timing.misses},
+               {"fallbacks", timing.fallbacks},
+               {"bypasses", timing.bypasses},
+               {"composition_ns", timing.compositionNs},
+               {"predicted_ns", timing.last.predictedNs},
+               {"deadline_ns", timing.last.deadlineNs},
+               {"wake_ns", timing.last.wakeNs},
+               {"start_ns", timing.last.startNs},
+               {"end_ns", timing.last.endNs},
+               {"presented_ns", timing.last.presentedNs},
+               {"commit_seq", timing.last.commitSeq},
+           }},
           {"modes", std::move(modes)},
       });
     }

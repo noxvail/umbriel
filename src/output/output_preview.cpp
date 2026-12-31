@@ -37,6 +37,7 @@ namespace umbriel {
           "bit_depth",
           "tearing",
           "direct_scanout",
+          "max_render_time",
           "focus_at_startup",
           "screen_effect",
           "screen_cast_effect"

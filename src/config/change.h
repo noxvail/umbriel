@@ -78,6 +78,7 @@ namespace umbriel {
     // Per-output direct scanout policy. Reloading it only forces a fresh frame
     // on outputs whose resolved policy changed.
     bool directScanoutPolicy = false;
+    bool compositionTiming = false;
     bool workspaceInventory = false;
     bool workspaceLayout = false;
     bool sceneBlur = false;
@@ -95,6 +96,7 @@ namespace umbriel {
       return outputState
           || tearingPolicy
           || directScanoutPolicy
+          || compositionTiming
           || workspaceInventory
           || workspaceLayout
           || sceneBlur

@@ -1088,6 +1088,7 @@ core_sources = files(
   'src/output/cursor_plane.cpp',
   'src/output/desktop_frame.cpp',
   'src/output/frame_retry.cpp',
+  'src/output/late_composition.cpp',
   'src/output/layer_arrangement.cpp',
   'src/output/output_color.cpp',
   'src/output/output_content.cpp',

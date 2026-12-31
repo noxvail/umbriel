@@ -115,6 +115,13 @@ if ! "$UMBRIEL" outputs | grep -q '^  Direct scanout: inactive (disabled)$'; the
   exit 1
 fi
 
+"$UMBRIEL" config set output.HEADLESS-1.max_render_time 2 > /dev/null
+"$UMBRIEL" outputs --json | jq -e '.[] | select(.name == "HEADLESS-1") |
+  .late_composition.budget_ms == 2 and .late_composition.delayed == 0 and .direct_scanout.reason == "disabled"' > /dev/null
+"$UMBRIEL" config unset output.HEADLESS-1.max_render_time > /dev/null
+"$UMBRIEL" outputs --json | jq -e '.[] | select(.name == "HEADLESS-1") |
+  .late_composition.budget_ms == 0 and .direct_scanout.reason == "disabled"' > /dev/null
+
 # Backend validation does not commit or advance history. This static client has no pending repaint after settling.
 before_test=$(scanout)
 "$OUTPUT_MANAGEMENT" test disable HEADLESS-1 > /dev/null

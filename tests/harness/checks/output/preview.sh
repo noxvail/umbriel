@@ -44,6 +44,10 @@ def layout():
             for out in request("outputs")}
 
 
+def budget():
+    return next(out["late_composition"]["budget_ms"] for out in request("outputs") if out["name"] == first)
+
+
 def modes_applied():
     return Path(os.environ["UMBRIEL_LOG"]).read_text().count("applied mode=")
 
@@ -52,7 +56,7 @@ first, second = "HEADLESS-1", "HEADLESS-2"
 scale = f"output.{first}.scale"
 position = f"output.{second}.position"
 transform = f"output.{first}.transform"
-edit = {scale: 1.25, position: [-1280, 40], transform: "90"}
+edit = {scale: 1.25, position: [-1280, 40], transform: "90", f"output.{first}.max_render_time": 2}
 saved = Path(request("config-dump")["overrides_path"])
 before = layout()
 for invalid in ({"layout.gap": 30}, {"output.missing.enabled": True}, {scale: "oops"},
@@ -74,6 +78,7 @@ request("config-set", args=["layout.gap", "13"])
 preview = request("output-preview", set=edit)
 assert preview["timeout_ms"] == 15000
 changed = layout()
+assert budget() == 2
 assert changed[first]["scale"] == 1.25 and changed[first]["transform"] == "90", changed
 assert changed[second]["position"] == {"x": -1280, "y": 40}, changed
 assert not saved.exists()
@@ -86,6 +91,7 @@ assert competing.returncode != 0
 request("output-confirm", reject=True, id=preview["id"] + 1)
 assert layout() == changed and not saved.exists()
 request("output-revert", id=preview["id"])
+assert budget() == 0
 assert layout() == before and not saved.exists(), layout()
 request("output-confirm", reject=True, id=preview["id"])
 assert layout() == before and not saved.exists(), layout()

@@ -47,6 +47,7 @@ Locking the session or switching away from its active VT revokes outstanding lea
 | `transform`                                | string                                        | `"normal"`   | Rotation or reflection.                                                                               |
 | `vrr`                                      | string                                        | `"disabled"` | Variable refresh rate policy.                                                                         |
 | `tearing`                                  | bool                                          | `false`      | Allow eligible fullscreen windows to use asynchronous page flips.                                     |
+| `max_render_time`                          | int                                           | `0`          | Experimental render budget in milliseconds, from 0 (off) to 50.                                       |
 | `direct_scanout`                           | bool                                          | `true`       | Allow eligible fullscreen buffers to bypass composition.                                              |
 | `hdr`                                      | string                                        | `"off"`      | HDR activation policy.                                                                                |
 | `sdr_white`                                | float                                         | `203`        | SDR reference white in cd/m² while HDR is active, from 40 to 1000.                                    |
@@ -172,6 +173,16 @@ The `umbriel-capture-scale-v1` private protocol lets a client pass an `ext_forei
 Each window supports up to 63 simultaneously retained private capture sources and one shared native source. The native source's slot is reserved even when it is not in use. Unreferenced sources are reclaimed when another source is requested; existing source handles and sessions remain usable.
 
 Larger capture buffers increase memory use, rendering and copying work, and may increase encoding work for window sharing. At scale 2.5 they contain 6.25 times as many pixels as a scale 1 capture of the same logical window. Applications that supply low-resolution buffers still have only that source detail. Idle capture sources do not render, and stopping the last session releases their output swapchain.
+
+## Experimental late composition
+
+On a native Linux DRM output, set `direct_scanout = false` and `max_render_time = 2` to start drawing damaged frames about 2 ms before the next predicted fixed refresh. At 240 Hz a period is about 4.167 ms. A 1 ms budget allows newer commits to arrive but leaves less time to finish drawing and can cost a full refresh. Measure under load before choosing a value. Set the budget to `0` or remove it to restore immediate composition. Changing only this value takes effect without a modeset.
+
+Umbriel keeps immediate scheduling during VRR, tearing, lock, mode transitions and commit retries. It also draws immediately when the previous presentation is a refresh old, timing is inconsistent, or the wait would be 100 µs or less. Umbriel accepts a hardware timestamp up to one eighth of a refresh ahead of the clock. It uses that timestamp for prediction only once the clock reaches it. Two consecutive missed or discarded delayed presentations suspend the delay for one second. Client synchronization, presentation constraints and frame callbacks follow the usual frame path.
+
+In `umbriel outputs --json`, `late_composition` reports the configured `budget_ms` and counters since the last budget change or reconnect. `delayed` counts accepted delayed buffers. `composition_ns` sums elapsed time from scene build through backend submission for those buffers. `late_starts` counts builds starting more than 100 µs past their deadline. `misses` counts discards and presentations more than half a refresh past prediction. `fallbacks` counts failed timing or timer checks, including cooldown. `bypasses` counts ineligible redraws.
+
+The last delayed buffer with feedback has a `commit_seq` and `CLOCK_MONOTONIC` timestamps in nanoseconds. `predicted_ns` is the target vblank, `deadline_ns` the planned wake, `wake_ns` the event-loop wake, `start_ns` and `end_ns` the scene build and submission boundaries, and `presented_ns` the backend timestamp. Zero means unavailable. Submission time excludes later GPU execution.
 
 ## Preview display changes
 

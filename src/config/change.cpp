@@ -124,6 +124,10 @@ namespace umbriel {
       return std::ranges::any_of(rules, [](const WindowRule& rule) { return rule.attachToParent.has_value(); });
     }
 
+    bool sameCompositionTiming(const OutputRule* before, const OutputRule* after) {
+      return (before != nullptr ? before->maxRenderTimeMs : 0) == (after != nullptr ? after->maxRenderTimeMs : 0);
+    }
+
     bool sameOutputDirectScanoutPolicy(const OutputRule* before, const OutputRule* after) {
       static const OutputRule defaults;
       const OutputRule& lhs = before != nullptr ? *before : defaults;
@@ -300,6 +304,7 @@ namespace umbriel {
         .outputState = outputState,
         .tearingPolicy = tearingPolicy,
         .directScanoutPolicy = directScanoutPolicy,
+        .compositionTiming = outputNamesChanged || outputProjectionChanged(before, after, sameCompositionTiming),
         .workspaceInventory = workspaceInventory,
         .workspaceLayout = workspaceInventory
             || outputLayout
@@ -337,6 +342,7 @@ namespace umbriel {
         .outputState = true,
         .tearingPolicy = true,
         .directScanoutPolicy = true,
+        .compositionTiming = true,
         .workspaceInventory = true,
         .workspaceLayout = true,
         .sceneBlur = true,
@@ -455,6 +461,7 @@ namespace umbriel {
     add(outputState, "output state");
     add(tearingPolicy, "tearing policy");
     add(directScanoutPolicy, "direct scanout policy");
+    add(compositionTiming, "composition timing");
     add(workspaceInventory, "workspace inventory");
     add(workspaceLayout, "workspace layout");
     add(sceneBlur, "scene blur");

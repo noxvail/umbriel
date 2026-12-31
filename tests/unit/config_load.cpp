@@ -2161,6 +2161,29 @@ UMBRIEL_TEST(outputTearingPermissionLoadsAndDefaultsDisabled) {
   CHECK(containsDiagnostic(store, "ignoring output.DP-1.tearing (expected boolean)"));
 }
 
+UMBRIEL_TEST(lateCompositionRequiresAnExplicitIntegerBudgetAndResetsOnReload) {
+  const TempConfig file;
+  ConfigStore& store = umbriel::configStore();
+  store.setRootPath(file.path(), true);
+
+  file.write("[output.DP-1]\nmax_render_time = 2\n[output.DP-2]\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().outputs.size(), size_t{2});
+  CHECK_EQ(store.config().outputs[0].maxRenderTimeMs, 2);
+  CHECK_EQ(store.config().outputs[1].maxRenderTimeMs, 0);
+
+  file.write("[output.DP-1]\n");
+  CHECK(store.reload().success);
+  CHECK_EQ(store.config().outputs[0].maxRenderTimeMs, 0);
+
+  for (const char* value : {"true", "-1", "51", "1.5"}) {
+    file.write(std::string("[output.DP-1]\nmax_render_time = ") + value + "\n");
+    CHECK(store.reload().success);
+    CHECK_EQ(store.config().outputs[0].maxRenderTimeMs, 0);
+    CHECK(containsDiagnostic(store, "ignoring output.DP-1.max_render_time"));
+  }
+}
+
 UMBRIEL_TEST(outputDirectScanoutPolicyLoadsAndDefaultsEnabled) {
   const TempConfig file;
   ConfigStore& store = umbriel::configStore();

@@ -5,6 +5,7 @@
 #include "output/configured_state.h"
 #include "output/cursor_plane.h"
 #include "output/frame_retry.h"
+#include "output/late_composition.h"
 #include "output/output_backend.h"
 #include "output/output_color.h"
 #include "output/output_settings.h"
@@ -110,6 +111,9 @@ namespace umbriel {
     void stageRollback() { m_settings.stageRollback(); }
     void finishPreview() { m_settings.finishPreview(); }
     void applyDirectScanoutConfig();
+    void applyCompositionTiming();
+    void invalidateFrameTiming();
+    const LateComposition& lateComposition() const { return m_late; }
     // Cuts or restores power. The output keeps its place on the desktop.
     [[nodiscard]] bool setPowered(bool powered);
     // Commits this custom mode and arranges around it. `refreshMHz` paces frames; 0 keeps the backend's default.
@@ -161,6 +165,7 @@ namespace umbriel {
     static void onPresent(wl_listener* listener, void* data);
     static void onDestroy(wl_listener* listener, void* data);
 
+    bool deferComposition();
     void handleFrame();
     FrameResult drawFrame(const FramePlan& plan, bool configure, bool stageGeometry);
     bool deferCursorMove(const FramePlan& plan) const;
@@ -187,6 +192,8 @@ namespace umbriel {
     CursorPlane m_cursorPlane;
     FrameRetry m_retry;
     uint64_t m_lastPacingPresentNs = 0;
+    CompositionDeadline m_deadline;
+    LateComposition m_late;
     ConfiguredState m_configured;
     BoundaryFrames m_boundary;
     ScratchRetirement m_scratch;

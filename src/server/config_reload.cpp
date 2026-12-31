@@ -223,6 +223,11 @@ namespace umbriel {
         output->applyDirectScanoutConfig();
       }
     }
+    if (effects.compositionTiming || effects.directScanoutPolicy) {
+      for (const auto& output : m_outputs.all()) {
+        output->applyCompositionTiming();
+      }
+    }
     return applied;
   }
 

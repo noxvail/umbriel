@@ -1,6 +1,7 @@
 #include "check.h"
 #include "core/vblank.h"
 #include "output/frame_schedule.h"
+#include "output/late_composition.h"
 #include "scene/effect_cadence.h"
 
 using umbriel::frameRetryDelayMs;
@@ -329,6 +330,124 @@ UMBRIEL_TEST(latestVblankIgnoresAPresentationClockRunningAhead) {
   const uint64_t sample = umbriel::latestVblankNs(next, next + kAhead, kRefresh);
   const uint64_t secondTick = sample != 0 ? sample : next;
   CHECK(secondTick - firstTick <= 2 * kRefresh);
+}
+
+namespace {
+  constexpr uint64_t kBase = 2'000'000'000;
+  constexpr uint64_t kPeriod = 4'166'666;
+  constexpr uint64_t kDeadline = kBase + kPeriod - 2'000'000;
+  constexpr auto kArm = [](uint64_t) { return true; };
+} // namespace
+
+UMBRIEL_TEST(lateCompositionCoalescesDamageUntilTheOriginalDeadline) {
+  umbriel::LateComposition timing(2);
+  timing.presented(3, kBase, kPeriod, kBase, 240000);
+  unsigned arms = 0;
+  const auto arm = [&](uint64_t deadline) {
+    CHECK_EQ(deadline, kDeadline);
+    ++arms;
+    return true;
+  };
+  CHECK(timing.defer(true, kBase, 0, arm));
+  CHECK(timing.defer(true, kDeadline - 1, 0, arm));
+  CHECK(!timing.defer(true, kDeadline, kDeadline, arm));
+  CHECK_EQ(arms, 1U);
+  CHECK(timing.delayed());
+  timing.submitted(4, kDeadline + 100'000, kDeadline + 500'000);
+  CHECK(!timing.pending());
+  CHECK(!timing.delayed());
+  timing.presented(3, 0, 0, kDeadline, 240000);
+  CHECK_EQ(timing.stats().misses, 0U);
+  timing.presented(4, kBase + kPeriod, kPeriod, kBase + kPeriod, 240000);
+  const auto& stats = timing.stats();
+  CHECK_EQ(stats.delayed, 1U);
+  CHECK_EQ(stats.lateStarts, 0U);
+  CHECK_EQ(stats.compositionNs, 400'000U);
+  CHECK_EQ(stats.last.wakeNs, kDeadline);
+  CHECK_EQ(stats.last.predictedNs, kBase + kPeriod);
+  CHECK_EQ(stats.last.presentedNs, kBase + kPeriod);
+}
+
+UMBRIEL_TEST(lateCompositionWaitsForAnEarlyHardwareTimestamp) {
+  umbriel::LateComposition timing(2);
+  constexpr uint64_t lead = kPeriod / 8;
+  timing.presented(1, kBase, kPeriod, kBase - lead - 1, 240000);
+  CHECK(!timing.defer(true, kBase, 0, kArm));
+  timing.presented(2, kBase, kPeriod, kBase - lead, 240000);
+  CHECK(!timing.defer(true, kBase - 1, 0, kArm));
+  CHECK(timing.defer(true, kBase, 0, [](uint64_t deadline) { return deadline == kDeadline; }));
+  CHECK(!timing.defer(true, kDeadline, kDeadline, kArm));
+  timing.submitted(3, kDeadline, kDeadline + 100'000);
+  timing.presented(3, kBase + kPeriod, kPeriod, kBase + kPeriod - 10'000, 240000);
+  CHECK_EQ(timing.stats().misses, 0U);
+  CHECK(timing.defer(true, kBase + kPeriod + 500'000, 0, kArm));
+}
+
+UMBRIEL_TEST(lateCompositionRequiresFreshConsistentFeedbackAndSlack) {
+  umbriel::LateComposition off;
+  off.presented(1, kBase, kPeriod, kBase, 240000);
+  CHECK(!off.defer(true, kBase, 0, kArm));
+  umbriel::LateComposition timing(2);
+  CHECK(!timing.defer(true, kBase, 0, kArm));
+  timing.presented(1, kBase, kPeriod, kBase + kPeriod, 240000);
+  CHECK(!timing.defer(true, kBase + kPeriod, 0, kArm));
+  timing.presented(1, kBase, kPeriod, kBase, 60000);
+  CHECK(!timing.defer(true, kBase, 0, kArm));
+  timing.presented(1, kBase, kPeriod, kBase, 240000);
+  CHECK(!timing.defer(true, kBase + kPeriod, 0, kArm));
+  timing.presented(2, kBase + kPeriod / 2, kPeriod, kBase + kPeriod / 2, 240000);
+  CHECK(!timing.defer(true, kBase + kPeriod / 2, 0, kArm));
+  timing.presented(3, kBase, kPeriod, kBase, 240000);
+  CHECK(!timing.defer(true, kDeadline - 100'000, 0, kArm));
+  CHECK(!timing.defer(true, kBase, 0, [](uint64_t) { return false; }));
+  CHECK(!timing.pending());
+  CHECK(timing.defer(true, kDeadline - 100'001, 0, kArm));
+  CHECK(!timing.defer(false, kDeadline - 1, 0, kArm));
+  CHECK(!timing.pending());
+  CHECK(!timing.defer(true, kDeadline - 100'001, 0, kArm));
+}
+
+UMBRIEL_TEST(lateCompositionDropsUnconfirmedPredictionsAndAccountsForDiscards) {
+  umbriel::LateComposition timing(2);
+  timing.presented(1, kBase, kPeriod, kBase, 240000);
+  CHECK(timing.defer(true, kBase, 0, kArm));
+  CHECK(!timing.defer(true, kDeadline, 0, kArm));
+  timing.submitted(2, kDeadline, kDeadline + 1);
+  timing.presented(2, 0, 0, kBase + kPeriod, 240000);
+  CHECK_EQ(timing.stats().misses, 1U);
+  CHECK_EQ(timing.stats().last.presentedNs, 0U);
+  CHECK(!timing.defer(true, kBase + kPeriod, 0, kArm));
+  timing.presented(3, kBase + kPeriod, kPeriod, kBase + kPeriod, 240000);
+  CHECK(timing.defer(true, kBase + kPeriod, 0, kArm));
+  CHECK(!timing.defer(true, kDeadline + kPeriod, 0, kArm));
+  timing.submitted(4, kDeadline + kPeriod, kDeadline + kPeriod + 1);
+  CHECK(!timing.defer(true, kBase + 2 * kPeriod, 0, kArm));
+  timing.presented(5, kBase + 2 * kPeriod, kPeriod, kBase + 2 * kPeriod, 240000);
+  CHECK(timing.defer(true, kBase + 2 * kPeriod, 0, kArm));
+}
+
+UMBRIEL_TEST(lateCompositionPausesAfterTwoMissesAndResumesWithFreshTiming) {
+  umbriel::LateComposition timing(1);
+  uint64_t now = kBase;
+  timing.presented(1, now, kPeriod, now, 240000);
+  for (uint32_t seq : {2U, 3U}) {
+    CHECK(timing.defer(true, now, 0, kArm));
+    const uint64_t wake = now + kPeriod - 500'000;
+    CHECK(!timing.defer(true, wake, wake, kArm));
+    timing.submitted(seq, wake, wake + 100'000);
+    now += 2 * kPeriod;
+    timing.presented(seq, now, kPeriod, now, 240000);
+  }
+  CHECK_EQ(timing.stats().lateStarts, 2U);
+  CHECK_EQ(timing.stats().misses, 2U);
+  CHECK(!timing.defer(true, now, 0, kArm));
+  CHECK_EQ(timing.stats().fallbacks, 1U);
+  now += 1'000'000'000;
+  timing.presented(4, now, kPeriod, now, 240000);
+  CHECK(timing.defer(true, now, 0, kArm));
+  timing.invalidate();
+  CHECK(!timing.pending());
+  CHECK(!timing.defer(true, now, 0, kArm));
 }
 
 int main() { return RUN_TESTS(); }

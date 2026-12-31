@@ -138,6 +138,7 @@ namespace umbriel {
 
   void Output::start(bool enabled, const GreeterHead* greeter) {
     applyDirectScanoutConfig();
+    applyCompositionTiming();
     m_boundary.start();
     m_cursorPlane.applyConfig();
     setDesktopEnabled(enabled);
@@ -188,6 +189,7 @@ namespace umbriel {
     if (m_session.stopping()) {
       return ConfiguredState::Result::Failed;
     }
+    invalidateFrameTiming();
     abandonReveal();
     const ConfiguredState::Result result = m_configured.apply(stageGeometry);
     if (result == ConfiguredState::Result::Committed) {
@@ -200,6 +202,7 @@ namespace umbriel {
   }
 
   bool Output::applySettings() {
+    applyCompositionTiming();
     const OutputSettings::Rollback* rollback = m_settings.rollback();
     m_color.resetRuntimeSdrWhite(rollback != nullptr ? rollback->sdrWhite : std::nullopt);
     const bool previousDesktopEnabled = desktopEnabled();
@@ -255,6 +258,7 @@ namespace umbriel {
   }
 
   void Output::adoptEnabled(bool enabled) {
+    invalidateFrameTiming();
     const bool wasEnabled = desktopEnabled();
     setDesktopEnabled(enabled);
     if (!enabled) {
@@ -303,6 +307,7 @@ namespace umbriel {
 
   void Output::backendModeChanged() {
     resetPresentationTiming();
+    invalidateFrameTiming();
     markDirty(Dirty::LayerArrange | Dirty::Banner | Dirty::Backdrop);
     m_hooks.stateChanged(*this);
   }
@@ -376,6 +381,9 @@ namespace umbriel {
   void Output::onFrame(wl_listener* listener, void* /*data*/) {
     Output* self;
     self = wl_container_of(listener, self, m_frame);
+    if (self->m_late.budgetMs() > 0 && self->deferComposition()) {
+      return;
+    }
     self->handleFrame();
   }
 
@@ -463,6 +471,9 @@ namespace umbriel {
     const FrameResult result = drawFrame(plan, configure, deferred.value_or(false));
     if (plan.predicted && (m_presentation.vrrPending() || m_color.transitionPending())) {
       refreshFrame();
+    }
+    if (m_late.delayed()) {
+      m_late.invalidate();
     }
     // Screencopy drops its lock inside the commit; image-copy sessions ask for the release frame when they end.
     m_captures.releaseUnused();
@@ -562,6 +573,7 @@ namespace umbriel {
 
     wlr_output_state state{};
     wlr_output_state_init(&state);
+    const uint64_t startNs = m_late.delayed() ? compositionNowNs() : 0;
     bool built = false;
     {
       UMBRIEL_ZONE("Output::buildState");
@@ -583,6 +595,9 @@ namespace umbriel {
       UMBRIEL_ZONE("Output::commitState");
       ScanoutObserver::SceneCommit observation(m_scanout, state);
       committed = wlr_output_commit_state(wlr(), &state);
+    }
+    if (committed && flip.hasBuffer && m_late.delayed() && !flip.vrr && !flip.tearing) {
+      m_late.submitted(m_scanout.tracker().commitSeq(), startNs, compositionNowNs());
     }
     wlr_output_state_finish(&state);
 
@@ -691,6 +706,19 @@ namespace umbriel {
       return;
     }
     m_plot.record(wlr()->name, event);
+    if (m_late.budgetMs() > 0) {
+      const bool vsync = event.presented
+          && (event.flags & WLR_OUTPUT_PRESENT_VSYNC) != 0
+          && !m_presentation.vrrActive()
+          && !m_presentation.lastCommitTearing();
+      const auto whenNs = event.presented
+          ? static_cast<uint64_t>(event.when.tv_sec) * 1'000'000'000 + static_cast<uint64_t>(event.when.tv_nsec)
+          : 0;
+      m_late.presented(
+          event.commit_seq, whenNs, vsync && event.refresh > 0 ? static_cast<uint64_t>(event.refresh) : 0,
+          compositionNowNs(), wlr()->refresh
+      );
+    }
     if (event.presented) {
       const bool fixedRefresh = event.refresh > 0 && !m_presentation.vrrActive();
       m_lastPacingPresentNs =
@@ -735,6 +763,7 @@ namespace umbriel {
   }
 
   void Output::handleDestroy() {
+    m_deadline.cancel();
     // The backend may still report the output as enabled during its destroy signal.
     disconnect();
     for (wl_listener* listener : {&m_frame, &m_requestState, &m_present, &m_destroy}) {

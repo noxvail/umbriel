@@ -170,6 +170,18 @@ namespace umbriel {
           boolean("focus_at_startup", &O::focusAtStartup),
           boolean("tearing", &O::allowTearing),
           boolean("direct_scanout", &O::directScanout),
+          custom<O>(
+              "max_render_time", KeyDescription("int").withRange(0, 50),
+              [](const toml::node& node, const std::string& path, O& target, registry::ReadContext&) {
+                const auto value = node.value_exact<std::int64_t>();
+                if (value && *value >= 0 && *value <= 50) {
+                  target.maxRenderTimeMs = static_cast<int>(*value);
+                } else {
+                  warnAt(node.source(), "ignoring {} (expected integer milliseconds from 0 to 50)", path);
+                }
+              },
+              [](const O& defaults) { return nlohmann::ordered_json(defaults.maxRenderTimeMs); }
+          ),
           optionalEffectField("screen_effect", &O::screenEffect),
           optionalEffectField("screen_cast_effect", &O::screenCastEffect),
           registry::table("layout", &O::layout, layout),

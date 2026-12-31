@@ -93,6 +93,7 @@ namespace umbriel {
     bool allowTearing = false;
     // Allow eligible fullscreen buffers to bypass composition on this output.
     bool directScanout = true;
+    int maxRenderTimeMs = 0;
     HdrMode hdr = HdrMode::Off;
     float sdrWhite = 203.0F;
     SdrTransfer sdrTransfer = SdrTransfer::Gamma22;

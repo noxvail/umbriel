@@ -1043,6 +1043,21 @@ UMBRIEL_TEST(borderUnfocusedRuleChangesRefreshWindowChromeAndOverview) {
   CHECK(ConfigChange::between(before, after).windowRules);
 }
 
+UMBRIEL_TEST(renderBudgetChangeLeavesModeAndScanoutAlone) {
+  Config before;
+  before.outputs.emplace_back().name = "DP-1";
+  Config after = before;
+  after.outputs[0].maxRenderTimeMs = 1;
+  const auto effects = ConfigEffects::between(before, after);
+  CHECK(effects.compositionTiming);
+  CHECK(effects.any());
+  CHECK(!effects.outputState);
+  CHECK(!effects.directScanoutPolicy);
+  CHECK(!effects.tearingPolicy);
+  CHECK(!effects.invalidatesOverview());
+  CHECK(ConfigEffects::between(after, before).compositionTiming);
+}
+
 UMBRIEL_TEST(directScanoutPolicyForcesOnlyItsRuntimeEffect) {
   Config before;
   OutputRule output;
