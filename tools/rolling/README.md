@@ -1,10 +1,16 @@
 # Maintaining the rolling fork
 
-Use the permanent `rolling` branch for fixes and upstream merges. Keep the stable release checkout separate. The desktop follows the exact commit in its lock file. Pushing to `rolling` leaves that pin unchanged. Keep published commits reachable and never force-push.
+Keep one permanent checkout on `rolling` for fixes and upstream merges. Use the same checkout for occasional custom releases. The desktop follows the exact commit in its lock file. Pushing to `rolling` leaves that pin unchanged. Keep published commits reachable and never force-push.
 
 ## Local fixes
 
 Start from a clean `rolling` checkout. Fetch `origin`, fast-forward with `git merge --ff-only origin/rolling` and review any local commits ahead of the remote. Commit and test the fix, then push with `git push --recurse-submodules=no origin rolling`. Use the deployment steps below when the fix is ready for the desktop.
+
+## Custom releases
+
+Use `vX.Y.Z-custom` when you want a specific upstream release with selected fork improvements. For an existing release, switch branches in the clean checkout with `git switch v1.1.0-custom`. Return to daily development with `git switch rolling`.
+
+For a new release, fetch the exact tag from `upstream` and verify its target. Start a new versioned branch at that commit. Port the applicable fixes and regression tests, checking what the release already contains. Merging the entire rolling branch can pull in later upstream work. Validate the release build before publishing the branch. Keep any release-only fixes available for review on the next rolling update.
 
 ## Inspect an upstream update
 
@@ -35,7 +41,9 @@ git merge-base --is-ancestor "$validated" "$old"
 git merge-base --is-ancestor "$base" "$u"
 git log --oneline "$validated..$old"
 git log --oneline --left-right --cherry-mark "$stable...origin/$line"
-git log --oneline --left-right --cherry-mark "$stable...$line"
+if git show-ref --verify --quiet "refs/heads/$line"; then
+  git log --oneline --left-right --cherry-mark "$stable...$line"
+fi
 git log --oneline "$old..$u"
 git diff --stat "$old...$u" -- src umbrielfx nix tests
 ```
@@ -115,8 +123,8 @@ git push --recurse-submodules=no origin rolling
 git update-ref "$refs/validated" "$tip" ""
 ```
 
-Save a new private manifest with `candidate` set to the tested tip, `upstream` to the selected upstream commit, and `stable` and `stable_branch` to the reviewed stable commit and branch. Record the checks, results and outputs. Keep previous validation records.
+Save a new private manifest with `candidate` set to the tested tip, `upstream` to the selected upstream commit, and `stable` and `stable_branch` to the reviewed stable commit and branch. Record the checks, results and outputs. Keep previous validation records. Once the candidate is published and its logs are saved, remove the clean temporary checkout with `git worktree remove "$next"`.
 
 ## Deploy separately
 
-In the desktop configuration, keep the input on `rolling` and run `nix flake update umbriel` only when ready to deploy. Confirm that `nodes.umbriel.locked.rev` in `flake.lock` equals the tested commit and that no unrelated input changed. Verify and build the desktop before an approved switch. To roll back, restore the earlier lock revision in configuration history. Leave `rolling` intact.
+The desktop input normally follows `rolling`. To pin a custom release, select its published `vX.Y.Z-custom` branch in the input URL. To return to rolling, select `rolling` again. Run `nix flake update umbriel` only when ready to deploy. Confirm that `nodes.umbriel.locked.rev` in `flake.lock` equals the tested commit and that no unrelated input changed. Verify and build the desktop before an approved switch. To roll back, restore the earlier lock revision and its matching input URL from configuration history. Leave `rolling` intact.
