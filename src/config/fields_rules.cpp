@@ -5,6 +5,7 @@
 #include "config/workspaces.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <format>
 #include <limits>
 #include <optional>
@@ -355,6 +356,17 @@ namespace umbriel {
           real("touchpad_scroll_factor", 0.1, 10.0, &W::touchpadScrollFactor),
           boolean("allow_shortcuts_inhibit", &W::allowShortcutsInhibit),
           boolean("background_render", &W::backgroundRender),
+          custom<W>(
+              "offscreen_fps", KeyDescription("int").withRange(0, 60),
+              [](const toml::node& node, const std::string& path, W& target, registry::ReadContext&) {
+                const auto value = node.value_exact<std::int64_t>();
+                if (value && *value >= 0 && *value <= 60) {
+                  target.offscreenFps = static_cast<int>(*value);
+                } else {
+                  warnAt(node.source(), "ignoring {} (expected integer from 0 to 60)", path);
+                }
+              }
+          ),
           boolean("block_capture", &W::blockCapture),
           boolean("block_move", &W::blockMove),
           boolean("tearing", &W::allowTearing),

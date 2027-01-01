@@ -25,6 +25,7 @@
 #include <array>
 #include <cerrno>
 #include <charconv>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -40,6 +41,7 @@
 #include <string>
 #include <string_view>
 #include <sys/mman.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 #include <wayland-client.h>
@@ -101,6 +103,7 @@ namespace {
     Target primary;
     Target pixel;
     std::vector<std::array<uint32_t, 2>> probes;
+    bool sampleAt60Hz = false;
   } state;
 
   void printLine(std::string_view text) {
@@ -210,10 +213,17 @@ namespace {
         continue;
       }
       std::println("probe {} frame={} x={} y={} rgb={:06x}", target.label, target.frames, point[0], point[1], rgb);
+      if (state.sampleAt60Hz) {
+        const auto now = std::chrono::steady_clock::now().time_since_epoch();
+        std::println("sample {} {:06x}", std::chrono::duration_cast<std::chrono::microseconds>(now).count(), rgb);
+      }
     }
     std::fflush(stdout);
     ext_image_copy_capture_frame_v1_destroy(frame);
     target.frame = nullptr;
+    if (state.sampleAt60Hz) {
+      std::this_thread::sleep_for(std::chrono::duration<double>(1.0 / 60));
+    }
     requestFrame(target);
   }
   void frameFailed(void* data, ext_image_copy_capture_frame_v1* frame, uint32_t reason) {
@@ -712,6 +722,7 @@ namespace {
 } // namespace
 
 int main(int argc, char** argv) {
+  state.sampleAt60Hz = std::getenv("CAPTURE_SAMPLE_60HZ") != nullptr;
   if (const char* probes = std::getenv("CAPTURE_PROBES")) {
     std::istringstream input(probes);
     int x = 0, y = 0;

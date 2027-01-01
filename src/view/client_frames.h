@@ -31,7 +31,7 @@ namespace umbriel {
     // window does.
     void arm();
     // True while `view`'s client must keep drawing although its frame is hidden: an overview card or a toplevel capture
-    // draws its content off the shared scene, or a `background_render` rule asks for it.
+    // draws its content off the shared scene, or a window rule asks for it.
     bool rendersOffscreen(const View& view) const;
 
   private:
@@ -42,6 +42,7 @@ namespace umbriel {
     void dispatchBackgroundRender();
 
     bool pacesUndrawn(const View& view) const;
+    bool hasLiveConsumer(const View& view) const;
     bool needsBackgroundRender(const View& view) const;
 
     const SessionState& m_state;
@@ -50,7 +51,7 @@ namespace umbriel {
     wl_event_loop* m_loop = nullptr;
     wl_event_source* m_hiddenTimer = nullptr;
     bool m_hiddenArmed = false;
-    // Paces `background_render` windows no output draws at their output's refresh rate; disarmed while there is none.
+    // Disarmed when no window needs background callbacks.
     wl_event_source* m_undrawnTimer = nullptr;
     wl_event_source* m_suspensionIdle = nullptr;
   };

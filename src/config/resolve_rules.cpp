@@ -128,6 +128,7 @@ namespace umbriel {
         &ResolvedWindowRule::touchpadScrollFactor,
         &ResolvedWindowRule::allowShortcutsInhibit,
         &ResolvedWindowRule::backgroundRender,
+        &ResolvedWindowRule::offscreenFps,
         &ResolvedWindowRule::blockCapture,
         &ResolvedWindowRule::blockMove,
         &ResolvedWindowRule::vrr,

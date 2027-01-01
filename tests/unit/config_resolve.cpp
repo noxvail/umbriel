@@ -1739,23 +1739,31 @@ UMBRIEL_TEST(pointerConfinementLastMatchingRuleWins) {
   CHECK(resolve(false).confinePointer.value_or(false));
 }
 
-UMBRIEL_TEST(backgroundRenderLastMatchingRuleWins) {
+UMBRIEL_TEST(backgroundRenderAndOffscreenFpsResolveIndependently) {
   Config config;
   const auto resolve = [&](std::string_view appId) {
     return umbriel::resolveWindowRules(config, {.appId = appId, .title = "video"}, 0);
   };
   CHECK(!resolve("firefox").backgroundRender.has_value());
+  CHECK(!resolve("firefox").offscreenFps.has_value());
   WindowRule enabled;
   enabled.appIdPatterns.add("^firefox$");
   enabled.backgroundRender = true;
+  enabled.offscreenFps = 5;
   config.windowRules.push_back(enabled);
   CHECK(resolve("firefox").backgroundRender.value_or(false));
+  CHECK(resolve("firefox").offscreenFps == 5);
   CHECK(!resolve("kitty").backgroundRender.has_value());
+  CHECK(!resolve("kitty").offscreenFps.has_value());
   WindowRule disabled;
   disabled.backgroundRender = false;
   config.windowRules.push_back(disabled);
   CHECK(resolve("firefox").backgroundRender.has_value());
   CHECK(!*resolve("firefox").backgroundRender);
+  CHECK(resolve("firefox").offscreenFps == 5);
+  config.windowRules.emplace_back().offscreenFps = 0;
+  CHECK(resolve("firefox").offscreenFps == 0);
+  CHECK(resolve("firefox").backgroundRender == false);
 }
 
 UMBRIEL_TEST(blockCaptureLastMatchingRuleWins) {

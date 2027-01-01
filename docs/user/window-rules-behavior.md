@@ -16,6 +16,7 @@ vrr = "always"
 | `confine_pointer`         | `false` | Keep the pointer inside the window while it has keyboard focus. See [Games](#games).                                        |
 | `allow_shortcuts_inhibit` | `true`  | Let the app take over compositor shortcuts. See [Keep compositor shortcuts](#keep-compositor-shortcuts).                    |
 | `background_render`       | `false` | Keep drawing while hidden. See [Keep drawing while hidden](#keep-drawing-while-hidden).                                     |
+| `offscreen_fps`           | `0`     | Set a lower callback rate for hidden windows. See [Keep drawing while hidden](#keep-drawing-while-hidden).                  |
 | `block_capture`           | `false` | Leave the window out of screenshots and recordings. See [Hide a window from screenshots](#hide-a-window-from-screenshots).  |
 | `block_move`              | `false` | Ignore pointer drags that would move the window. See [Keep a window in place](#keep-a-window-in-place).                     |
 | `focus_on_activate`       | global  | Override `general.focus_on_activate`. See [Focus on activation](#focus-on-activation).                                      |
@@ -89,6 +90,22 @@ background_render = true
 ```
 
 A window that no output shows, on another workspace, in a hidden tab, or in a hidden scratchpad, is told it is suspended and can stop drawing. Applications that tie other work to drawing can stall. This keeps them running as if shown, at the cost of the CPU and GPU time they spend drawing. It also covers a window on the active workspace that is scrolled out of view or fully covered, except while the session is locked or its output is powered off.
+
+### Experimental offscreen rate
+
+```toml
+[[window_rule]]
+match.app_id = "^example-player$"
+offscreen_fps = 5
+```
+
+This keeps the matching window unsuspended and delivers requested frame callbacks about every 200 ms while hidden. It also covers surfaces scrolled offscreen or fully covered. The window stays hidden. The rate applies to callbacks only. Apps can draw independently or stop updating on their own.
+
+Use a TOML integer from `1` to `60` for the target frames per second. `0` disables the experiment. On reload, Umbriel warns and ignores other values, including floats and quoted numbers. `umbriel config validate` fails on these warnings. The last valid matching value for each key wins independently. An omitted key leaves earlier matches in effect.
+
+- Visible surfaces keep their normal cadence. Direct window capture and live overview or switcher previews take priority over the low rate. After the last one ends, a still-hidden window returns to its configured rate.
+- `background_render = true` keeps its existing output-rate behavior and overrides `offscreen_fps`. Set it to `false` to use the lower rate.
+- The experimental timer sends no callbacks while the session is locked or the window has no powered output. With both rules off, normal suspension and the existing keepalive for older clients and X11 apply.
 
 ## Hide a window from screenshots
 

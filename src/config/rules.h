@@ -148,6 +148,7 @@ namespace umbriel {
     // Keep a hidden window unsuspended and pace its frame callbacks at its output's refresh rate, for clients whose
     // non-rendering work stalls without them.
     std::optional<bool> backgroundRender;
+    std::optional<int> offscreenFps;
     std::optional<bool> blockCapture;
     std::optional<bool> blockMove;
     std::optional<VrrMode> vrr;

@@ -29,6 +29,7 @@ namespace umbriel {
     // A `background_render` rule applies: while hidden, the window stays unsuspended and gets frame callbacks at its
     // output's refresh rate.
     bool backgroundRender() const { return m_backgroundRender; }
+    int offscreenFps() const { return m_offscreenFps; }
     // Re-applies dynamic effects after a float, pin, scratchpad, or alone transition, because those states select
     // rules. A transition that also moved focus has already refreshed them, so this is a no-op there. Also keeps the
     // minimized state and the client's minimize capability in line with the new state. `present` as in apply().
@@ -54,6 +55,7 @@ namespace umbriel {
     WindowRuleState m_appliedState;
     DesktopOutput* m_appliedOutput = nullptr;
     bool m_backgroundRender = false;
+    int m_offscreenFps = 0;
     bool m_allowShortcutsInhibit = true;
   };
 

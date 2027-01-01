@@ -103,7 +103,10 @@ namespace umbriel {
     m_view.opacity().reapply();
     m_view.capture().setRuleBlocked(rule.blockCapture.value_or(false));
     m_view.refreshCaptureProtection();
-    if (const bool backgroundRender = rule.backgroundRender.value_or(false); backgroundRender != m_backgroundRender) {
+    const bool backgroundRender = rule.backgroundRender.value_or(false);
+    const int offscreenFps = backgroundRender ? 0 : rule.offscreenFps.value_or(0);
+    if (backgroundRender != m_backgroundRender || offscreenFps != m_offscreenFps) {
+      m_offscreenFps = offscreenFps;
       m_backgroundRender = backgroundRender;
       m_frames.scheduleSuspensionSync();
     }

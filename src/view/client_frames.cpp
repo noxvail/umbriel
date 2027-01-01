@@ -75,11 +75,24 @@ namespace umbriel {
   // anything that waits on it, so it goes without callbacks instead of drawing through the night.
   bool ClientFrames::pacesUndrawn(const View& view) const {
     const DesktopOutput* output = view.currentOutput();
-    return !m_state.hidden() && output != nullptr && output->wlr()->enabled && hasUndrawnSurface(view);
+    return !m_state.hidden()
+        && output != nullptr
+        && output->wlr()->enabled
+        && (!view.presented() || hasUndrawnSurface(view));
+  }
+
+  bool ClientFrames::hasLiveConsumer(const View& view) const {
+    return m_desktop.overview.presentsLive(&view) || m_captures.captures(view);
   }
 
   bool ClientFrames::needsBackgroundRender(const View& view) const {
-    return view.mapped() && view.ruleEffects().backgroundRender() && (!view.presented() || pacesUndrawn(view));
+    if (!view.mapped()) {
+      return false;
+    }
+    if (view.ruleEffects().backgroundRender()) {
+      return !view.presented() || pacesUndrawn(view);
+    }
+    return view.ruleEffects().offscreenFps() > 0 && !hasLiveConsumer(view) && pacesUndrawn(view);
   }
 
   // Sends frame callbacks to toplevels off the rendered scene that could not be suspended (see
@@ -91,13 +104,12 @@ namespace umbriel {
 
     bool windowWaiting = false;
     for (const auto& view : self->m_desktop.views.all()) {
-      // A presented view gets its callbacks from the outputs that draw it, including the outgoing workspace mid-slide,
-      // and a background_render view no output draws from its own faster tick. A suspended one gets them only to commit
-      // a configure it still owes, such as a resize while hidden.
+      // Suspended clients may need a callback to commit a configure. The keepalive must never supplement a
+      // selected rate or take over while its timer is paused (rule/offscreen_fps).
       if (!view->mapped() || (view->role().suspended() && !view->role().configureOutstanding())) {
         continue;
       }
-      if (self->needsBackgroundRender(*view)) {
+      if (view->ruleEffects().offscreenFps() > 0 || self->needsBackgroundRender(*view)) {
         continue;
       }
       if (view->presented()) {
@@ -124,7 +136,7 @@ namespace umbriel {
     if (windowWaiting) {
       self->arm();
     }
-    // Scrolling a column off its output schedules no suspension sync, so the faster tick starts from here.
+    // Scrolling a column off its output schedules no suspension sync, so start background pacing here.
     self->dispatchBackgroundRender();
     return 0;
   }
@@ -137,9 +149,10 @@ namespace umbriel {
   }
 
   namespace {
-    // An undrawn background_render window's callback interval: its output's refresh period, or 60 Hz when the output
-    // reports none (headless and nested outputs).
     int backgroundRenderIntervalMs(const View& view) {
+      if (const int fps = view.ruleEffects().offscreenFps(); fps > 0) {
+        return (1000 + fps / 2) / fps;
+      }
       const DesktopOutput* output = view.currentOutput();
       const int refreshMhz = output != nullptr ? output->wlr()->refresh : 0;
       if (refreshMhz <= 0) {
@@ -168,7 +181,7 @@ namespace umbriel {
         continue;
       }
 
-      // Recompute the deadline at the current output rate without restarting the clock on every suspension sync.
+      // Recompute the deadline without restarting the clock on every suspension sync.
       int remaining = 0;
       if (view->backgroundTick().advance(nowMsec, backgroundRenderIntervalMs(*view), remaining)) {
         if (view->presented()) {
@@ -209,10 +222,7 @@ namespace umbriel {
   }
 
   bool ClientFrames::rendersOffscreen(const View& view) const {
-    if (view.ruleEffects().backgroundRender() || m_desktop.overview.presentsLive(&view)) {
-      return true;
-    }
-    return m_captures.captures(view);
+    return view.ruleEffects().backgroundRender() || view.ruleEffects().offscreenFps() > 0 || hasLiveConsumer(view);
   }
 
 } // namespace umbriel

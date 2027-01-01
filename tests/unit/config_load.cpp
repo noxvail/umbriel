@@ -3080,6 +3080,28 @@ UMBRIEL_TEST(windowTearingOverrideLoadsAsAnOptionalBoolean) {
   CHECK(!store.config().windowRules[0].allowTearing);
 }
 
+UMBRIEL_TEST(windowRuleOffscreenFpsRequiresAnIntegerFromZeroToSixty) {
+  const TempConfig file;
+  ConfigStore& store = umbriel::configStore();
+  store.setRootPath(file.path(), true);
+
+  for (const int fps : {0, 1, 5, 60}) {
+    file.write(std::format("[[window_rule]]\noffscreen_fps = {}\n", fps));
+    CHECK(store.reload().success);
+    CHECK_EQ(store.config().windowRules.size(), size_t{1});
+    CHECK(store.config().windowRules[0].offscreenFps == fps);
+  }
+
+  for (const char* value : {"-1", "61", "true", "5.0", "\"5\""}) {
+    file.write(std::format("[[window_rule]]\nbackground_render = true\noffscreen_fps = {}\n", value));
+    CHECK(store.reload().success);
+    CHECK_EQ(store.config().windowRules.size(), size_t{1});
+    CHECK(!store.config().windowRules[0].offscreenFps.has_value());
+    CHECK(store.config().windowRules[0].backgroundRender == true);
+    CHECK(containsDiagnostic(store, "ignoring window_rule[0].offscreen_fps"));
+  }
+}
+
 UMBRIEL_TEST(windowRuleFloatingSizeTablesLoadIndependentAxesAndClamp) {
   const TempConfig file;
   ConfigStore& store = umbriel::configStore();

@@ -61,6 +61,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -137,6 +138,8 @@ namespace {
     bool mapped = false;
     wl_callback* repaintFrame = nullptr;
     uint32_t repaintColor = 0;
+    bool animate = false;
+    uint32_t animationFrame = 0;
     bool closed = false;
     bool redrawOnClose = false;
     bool redrawOnceOnClose = false;
@@ -341,7 +344,15 @@ namespace {
       close(fd);
       return buffer;
     }
-    std::fill_n(static_cast<uint32_t*>(buffer.pixels), buffer.size / sizeof(uint32_t), state.fillColor);
+    auto* pixels = static_cast<uint32_t*>(buffer.pixels);
+    if (state.animate) {
+      for (int y = 0; y < height; ++y) {
+        const auto phase = static_cast<uint32_t>(y) + state.animationFrame;
+        std::fill_n(pixels + y * width, width, 0xFF000000U | (phase * 0x050709U));
+      }
+    } else {
+      std::fill_n(pixels, buffer.size / sizeof(uint32_t), state.fillColor);
+    }
 
     wl_shm_pool* pool = wl_shm_create_pool(state.shm, fd, static_cast<int>(buffer.size));
     const uint32_t format = std::getenv("OPAQUE_BUFFER") != nullptr ? WL_SHM_FORMAT_XRGB8888 : WL_SHM_FORMAT_ARGB8888;
@@ -352,12 +363,18 @@ namespace {
   }
 
   void destroyBuffer(Buffer& buffer);
+  void requestRepaint(State& state);
 
   void repaintFrameDone(void* data, wl_callback* callback, uint32_t /*time*/) {
     auto& state = *static_cast<State*>(data);
     wl_callback_destroy(callback);
     state.repaintFrame = nullptr;
-    state.fillColor = state.repaintColor;
+    if (state.animate) {
+      ++state.animationFrame;
+      requestRepaint(state);
+    } else {
+      state.fillColor = state.repaintColor;
+    }
     Buffer next = createBuffer(state, state.width, state.height);
     if (next.resource == nullptr) {
       std::exit(EXIT_FAILURE);
@@ -368,11 +385,22 @@ namespace {
     destroyBuffer(state.buffer);
     state.buffer = next;
     wl_display_flush(state.display);
-    std::println("repainted {}", state.fillColor);
+    if (state.animate) {
+      const auto now = std::chrono::steady_clock::now().time_since_epoch();
+      const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(now).count();
+      std::println("paint {} {}", micros, state.animationFrame);
+    } else {
+      std::println("repainted {}", state.fillColor);
+    }
     std::fflush(stdout);
   }
 
   constexpr wl_callback_listener kRepaintListener = {.done = repaintFrameDone};
+
+  void requestRepaint(State& state) {
+    state.repaintFrame = wl_surface_frame(state.surface);
+    wl_callback_add_listener(state.repaintFrame, &kRepaintListener, &state);
+  }
 
   void auxiliaryXdgSurfaceConfigure(void* data, xdg_surface* xdgSurface, uint32_t serial) {
     auto& window = *static_cast<AuxiliaryToplevel*>(data);
@@ -560,6 +588,9 @@ namespace {
       state.fullscreenRequested = true;
     }
     state.mapped = true;
+    if (state.animate) {
+      requestRepaint(state);
+    }
     wl_surface_attach(state.surface, state.buffer.resource, 0, 0);
     wl_surface_damage_buffer(state.surface, 0, 0, state.width, state.height);
     if (state.setWindowGeometry) {
@@ -664,6 +695,10 @@ namespace {
     }
     state.mapped = false;
     state.closed = true;
+    if (state.animate && state.repaintFrame != nullptr) {
+      wl_callback_destroy(state.repaintFrame);
+      state.repaintFrame = nullptr;
+    }
     // Attaching a null buffer unmaps the surface; the toplevel stays alive.
     wl_surface_attach(state.surface, nullptr, 0, 0);
     wl_surface_commit(state.surface);
@@ -969,6 +1004,7 @@ int main(int argc, char** argv) {
   state.requestMaximizedAfterFrame = std::getenv("REQUEST_MAXIMIZED_AFTER_FRAME") != nullptr;
   state.logConfigures = std::getenv("LOG_CONFIGURES") != nullptr;
   state.logSuspended = std::getenv("LOG_SUSPENDED") != nullptr;
+  state.animate = std::getenv("ANIMATE") != nullptr;
   state.logWmCapabilities = std::getenv("LOG_WM_CAPABILITIES") != nullptr;
   state.followConfigures = std::getenv("FOLLOW_CONFIGURES") != nullptr;
   state.resizeOnStdin = std::getenv("RESIZE_ON_STDIN") != nullptr;
@@ -1380,8 +1416,7 @@ int main(int argc, char** argv) {
           } else if (repaintOnStdin && state.mapped && (command == 'R' || command == 'G' || command == 'B')) {
             state.repaintColor = command == 'R' ? 0xFFFF0000 : command == 'G' ? 0xFF00FF00 : 0xFF0000FF;
             if (state.repaintFrame == nullptr) {
-              state.repaintFrame = wl_surface_frame(state.surface);
-              wl_callback_add_listener(state.repaintFrame, &kRepaintListener, &state);
+              requestRepaint(state);
               wl_surface_commit(state.surface);
             }
           } else if (state.resizeOnStdin && command == 'r' && state.pendingResizeSerial) {
